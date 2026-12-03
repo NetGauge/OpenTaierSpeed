@@ -128,6 +128,13 @@ func measureLatencyBoth(ip string, port int, count int) (icmp, tcp latencyStats)
 		tcp = tcpStats(ip, port, count)
 	}()
 	wg.Wait()
+	tcp = sanitizeTCP(icmp, tcp)
+	if tcp.avgMS < 0 {
+		// 握手值不可用（本地代理短路/失败）→ 用应用层往返兜底
+		if alt := httpTCPStats(ip, port, count); alt.avgMS >= minTCPMS {
+			tcp = alt
+		}
+	}
 	return
 }
 
@@ -162,20 +169,76 @@ func icmpStats(ip string, count int) latencyStats {
 	return statsFromSamples(times, count)
 }
 
-// tcpStats TCP Ping：TCP 握手耗时
+// minTCPMS TCP 探测的物理下限：远程节点握手不可能低于该值，
+// 低于此值说明连接被本地代理/TUN 接管（握手在本地完成），应判为不可用
+const minTCPMS = 0.2
+
+// tcpStats TCP Ping（握手 RTT）：TCP 三次握手耗时，反映链路 RTT
 func tcpStats(ip string, port, count int) latencyStats {
 	var samples []float64
+	addr := hostPort(ip, port)
 	for i := 0; i < count; i++ {
 		t0 := time.Now()
-		c, err := net.DialTimeout("tcp", hostPort(ip, port), 2*time.Second)
+		c, err := net.DialTimeout("tcp", addr, 2*time.Second)
 		if err != nil {
 			continue
 		}
-		d := time.Since(t0).Seconds() * 1000
+		handshake := float64(time.Since(t0).Microseconds()) / 1000.0
 		_ = c.Close()
+		if handshake < minTCPMS {
+			continue
+		}
+		samples = append(samples, handshake)
+	}
+	return statsFromSamples(samples, count)
+}
+
+// httpTCPStats 应用层 TCP Ping：握手 + 最小 HTTP 请求的首字节时间。
+// 用于「握手被本地代理/TUN 接管」的场景（握手 < 0.2ms），此时只有把请求
+// 真正打到远端才能拿到有意义的往返时延。
+func httpTCPStats(ip string, port, count int) latencyStats {
+	var samples []float64
+	addr := hostPort(ip, port)
+	req := []byte("GET / HTTP/1.1\r\nHost: " + addr + "\r\nConnection: close\r\nUser-Agent: " + uaBrowser + "\r\n\r\n")
+	for i := 0; i < count; i++ {
+		t0 := time.Now()
+		c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+		if err != nil {
+			continue
+		}
+		_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+		if _, werr := c.Write(req); werr != nil {
+			_ = c.Close()
+			continue
+		}
+		buf := make([]byte, 64)
+		n, rerr := c.Read(buf)
+		d := float64(time.Since(t0).Microseconds()) / 1000.0
+		_ = c.Close()
+		if rerr != nil || n == 0 || d < minTCPMS {
+			continue
+		}
 		samples = append(samples, d)
 	}
 	return statsFromSamples(samples, count)
+}
+
+// sanitizeTCP 对 TCP 结果做合理性校验：
+// 1) 低于物理下限（本地代理接管）→ 判为不可用
+// 2) 与 ICMP 严重背离（TCP 快 10 倍以上）→ 判为不可用
+// 不可用时返回 -1，界面显示 "-" 而不是误导性的 0.0
+func sanitizeTCP(icmp, tcp latencyStats) latencyStats {
+	invalid := latencyStats{avgMS: -1, jitterMS: 0, lossPct: 100}
+	if tcp.avgMS < 0 {
+		return invalid
+	}
+	if tcp.avgMS < minTCPMS {
+		return invalid
+	}
+	if icmp.avgMS > 5 && tcp.avgMS*10 < icmp.avgMS {
+		return invalid
+	}
+	return tcp
 }
 
 func sqrt(x float64) float64 { return math.Sqrt(x) }

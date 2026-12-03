@@ -169,5 +169,7 @@ curl -s http://127.0.0.1:8008/api/health        # {"ipv6":true,...}
 
 ## 说明
 
-- ICMP 与 TCP Ping 并发独立测量，互为冗余
+- ICMP 与 TCP Ping 并发独立测量，互为冗余；TCP Ping 取 TCP 三次握手 RTT
+- TCP 结果有合理性校验：握手 < 0.2ms（本地代理/TUN 接管）或与 ICMP 偏差 10 倍以上时，
+  自动改用「握手 + HTTP 首字节」的应用层往返；仍不合理则显示 `-`，绝不显示 0
 - 仅供个人网络质量测试
