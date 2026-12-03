@@ -22,6 +22,15 @@
         border-radius:999px;padding:.1rem .55rem;margin:0 .3rem .3rem 0;font-size:.82rem;color:var(--txt);cursor:pointer;user-select:none}
   .chip input{margin:0}
   .chip.on{background:var(--accent-dim);color:#d6fff3}
+  /* 运营商专用配色：与结果表 badge 一致 */
+  .chip.isp-t,.chip.isp-u,.chip.isp-m{color:#fff}
+  .chip.isp-t{background:#3d6fd0;border-color:#3d6fd0}
+  .chip.isp-u{background:#c58a35;border-color:#c58a35}
+  .chip.isp-m{background:#2f9e6b;border-color:#2f9e6b}
+  .chip.isp-t:not(.on),.chip.isp-u:not(.on),.chip.isp-m:not(.on){opacity:.45}
+  .chip.isp-t .box,.chip.isp-u .box,.chip.isp-m .box{border-color:rgba(255,255,255,.8);background:rgba(255,255,255,.18)}
+  .chip.isp-t input:checked ~ .box,.chip.isp-u input:checked ~ .box,.chip.isp-m input:checked ~ .box{background:#fff;border-color:#fff}
+  .chip.tier{font-weight:700}
   .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:2px}
   .dot.t{background:#5b8def}.dot.u{background:#e0a458}.dot.m{background:#5bc98d}
   .region-title{color:var(--accent);font-size:.78rem;letter-spacing:.05em;font-weight:700;margin:.45rem 0 .3rem}
@@ -37,6 +46,9 @@
   .btn-primary{--bs-btn-bg:#4bb394;--bs-btn-border-color:#4bb394;--bs-btn-hover-bg:#3f9c81;--bs-btn-hover-border-color:#3f9c81;--bs-btn-color:#06251c;--bs-btn-hover-color:#06251c}
   .btn-outline-secondary{--bs-btn-color:var(--txt);--bs-btn-border-color:#4a4e63;--bs-btn-hover-bg:#2b2e3d;--bs-btn-hover-border-color:#5b6079;--bs-btn-hover-color:#fff}
   .btn-outline-primary{--bs-btn-color:var(--accent);--bs-btn-border-color:var(--accent);--bs-btn-hover-bg:var(--accent-dim);--bs-btn-hover-border-color:var(--accent);--bs-btn-hover-color:#d6fff3}
+  .ring-wrap{position:relative;display:flex;justify-content:center;align-items:center;padding:.4rem 0}
+  .ring-label{position:absolute;font-size:1.15rem;font-weight:600;color:var(--accent)}
+  .ring-label small{font-size:.8rem;color:var(--muted);font-weight:400}
   .btn-danger{--bs-btn-bg:#c0504d;--bs-btn-border-color:#c0504d}
   #startBtn:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(.3)}
 </style>
@@ -62,9 +74,9 @@
           <div class="mb-3">
             <div class="form-label small mb-1">运营商<span class="text-muted2">（必选）</span></div>
             <div id="ispGroup">
-              <label class="chip"><input class="opt" type="checkbox" value="电信"><span class="box"></span>电信</label>
-              <label class="chip"><input class="opt" type="checkbox" value="联通"><span class="box"></span>联通</label>
-              <label class="chip"><input class="opt" type="checkbox" value="移动"><span class="box"></span>移动</label>
+              <label class="chip isp-t"><input class="opt" type="checkbox" value="电信"><span class="box"></span>电信</label>
+              <label class="chip isp-u"><input class="opt" type="checkbox" value="联通"><span class="box"></span>联通</label>
+              <label class="chip isp-m"><input class="opt" type="checkbox" value="移动"><span class="box"></span>移动</label>
             </div>
           </div>
           <div class="mb-3">
@@ -76,7 +88,7 @@
           </div>
           <div>
             <div class="d-flex justify-content-between align-items-center mb-1">
-              <span class="form-label small mb-0">城市（按地区分组，按知名度排序，可多选）</span>
+              <span class="form-label small mb-0">城市（按地区分组，首都/直辖市/省会在前，可多选）</span>
               <span class="small">
                 <span class="text-muted2 me-2" id="cityStat">—</span>
                 <a href="#" class="text-decoration-none me-2" id="toggleCities" style="color:#6fd1b0">收起</a>
@@ -100,7 +112,17 @@
           <button id="bsgBtn" class="btn btn-outline-primary btn-sm mb-2">北上广三网（快速选择）</button>
           <button id="refreshBtn" class="btn btn-outline-secondary btn-sm mb-2">刷新节点列表</button>
           <button id="startBtn" class="btn btn-primary mb-2">开始测速</button>
-          <button id="stopBtn" class="btn btn-danger d-none">停止</button>
+          <button id="stopBtn" class="btn btn-danger d-none mb-2">停止</button>
+          <div id="ringWrap" class="ring-wrap mb-2 d-none">
+            <svg width="104" height="104" viewBox="0 0 104 104">
+              <circle cx="52" cy="52" r="44" fill="none" stroke="#2b2e3d" stroke-width="9"/>
+              <circle id="ringFg" cx="52" cy="52" r="44" fill="none" stroke="#6fd1b0" stroke-width="9"
+                      stroke-linecap="round" transform="rotate(-90 52 52)"
+                      stroke-dasharray="276.46" stroke-dashoffset="276.46"
+                      style="transition:stroke-dashoffset .3s ease"/>
+            </svg>
+            <div class="ring-label"><span id="ringDone">0</span><small>/<span id="ringTotal">0</span></small></div>
+          </div>
         </div>
       </div>
     </div>
@@ -121,7 +143,7 @@
   </div>
 
   <!-- 结果 -->
-  <div class="card">
+  <div class="card" id="resultsCard">
     <div class="card-header d-flex justify-content-between align-items-center">
       <span>测速结果</span>
       <div class="d-flex gap-2">
@@ -164,25 +186,31 @@ const REGIONS = {
 const PROV2REGION = {};
 for (const [reg, provs] of Object.entries(REGIONS)) provs.forEach(p => PROV2REGION[p] = reg);
 
-// 城市知名度排序（越靠前越知名），未列出的城市按节点数、名称排序
-const CITY_RANK_LIST = [
-  '北京','上海','广州','深圳','成都','杭州','重庆','武汉','西安','南京',
-  '天津','苏州','长沙','郑州','东莞','青岛','沈阳','宁波','昆明','合肥',
-  '佛山','福州','哈尔滨','济南','厦门','大连','无锡','南宁','石家庄','长春',
-  '泉州','南昌','贵阳','太原','烟台','嘉兴','南通','金华','珠海','惠州',
-  '徐州','海口','乌鲁木齐','兰州','中山','保定','临沂','潍坊','洛阳','唐山',
-  '呼和浩特','银川','西宁','拉萨','三亚','桂林','柳州','绵阳','宜昌','襄阳',
-  '株洲','岳阳','开封','新乡','常州','扬州','盐城','泰州','镇江','绍兴',
-  '台州','温州','湖州','芜湖','蚌埠','九江','赣州','淄博','济宁','泰安',
-  '威海','邯郸','沧州','廊坊','秦皇岛','大同','临汾','运城','包头','鄂尔多斯',
-  '赤峰','大庆','齐齐哈尔','吉林','鞍山','抚顺','锦州','丹东','湛江','茂名',
-  '揭阳','汕头','江门','肇庆','清远','韶关','梅州','北海','玉林','遵义',
-  '六盘水','曲靖','大理','丽江','西双版纳','德阳','南充','泸州','乐山','宜宾'
-];
-const CITY_RANK = {};
-CITY_RANK_LIST.forEach((c, i) => CITY_RANK[c] = i);
+// 城市排序权重：首都 0 < 直辖市 1 < 省会/首府 2 < 其他 3；同权重按首字拼音
+const MUNI_RANK = { '北京': 0, '上海': 1, '天津': 1, '重庆': 1 };
+const PROVINCIAL_CAPITALS = new Set([
+  '石家庄','太原','呼和浩特','沈阳','长春','哈尔滨','南京','杭州','合肥','福州',
+  '南昌','济南','郑州','武汉','长沙','广州','南宁','海口','成都','贵阳','昆明',
+  '拉萨','西安','兰州','西宁','银川','乌鲁木齐','台北','香港','澳门'
+]);
 
-// 自治州/盟/地区 名称精简：红河哈尼族彝族自治州 -> 红河
+// 自治州/盟/地区 名称精简// 自治州/盟/地区 名称精简：红河哈尼族彝族自治州 -> 红河
+function cityTier(name) {
+  const c = shortCity(name);
+  if (Object.prototype.hasOwnProperty.call(MUNI_RANK, c)) return MUNI_RANK[c];
+  if (PROVINCIAL_CAPITALS.has(c)) return 2;
+  return 3;
+}
+
+// 首字拼音表（Chromium/多数 ICU 构建不带拼音排序，故内置）
+const PINYIN = {'七':'qi','三':'san','上':'shang','东':'dong','中':'zhong','临':'lin','丹':'dan','丽':'li','乌':'wu','九':'jiu','伊':'yi','佳':'jia','保':'bao','信':'xin','六':'liu','兰':'lan','兴':'xing','包':'bao','北':'bei','十':'shi','南':'nan','厦':'xia','双':'shuang','台':'tai','合':'he','吉':'ji','周':'zhou','呼':'hu','哈':'ha','商':'shang','嘉':'jia','大':'da','天':'tian','太':'tai','威':'wei','娄':'lou','宁':'ning','安':'an','定':'ding','宜':'yi','宣':'xuan','宿':'su','山':'shan','岳':'yue','巴':'ba','平':'ping','广':'guang','庆':'qing','延':'yan','开':'kai','张':'zhang','怀':'huai','成':'cheng','扬':'yang','抚':'fu','拉':'la','揭':'jie','新':'xin','无':'wu','日':'ri','昆':'kun','昌':'chang','昭':'zhao','普':'pu','景':'jing','朝':'chao','本':'ben','杭':'hang','松':'song','林':'lin','果':'guo','枣':'zao','株':'zhu','格':'ge','武':'wu','江':'jiang','池':'chi','沈':'shen','泰':'tai','泸':'lu','洛':'luo','济':'ji','海':'hai','淄':'zi','淮':'huai','深':'shen','温':'wen','湖':'hu','湛':'zhan','滁':'chu','滨':'bin','漳':'zhang','潍':'wei','潜':'qian','焦':'jiao','牡':'mu','玉':'yu','白':'bai','益':'yi','盐':'yan','盘':'pan','石':'shi','福':'fu','绍':'shao','聊':'liao','舟':'zhou','茂':'mao','荆':'jing','莆':'pu','菏':'he','营':'ying','葫':'hu','衡':'heng','衢':'qu','襄':'xiang','西':'xi','许':'xu','贵':'gui','赣':'gan','赤':'chi','辽':'liao','通':'tong','那':'na','邵':'shao','郑':'zheng','郴':'chen','鄂':'e','酒':'jiu','重':'chong','金':'jin','铁':'tie','铜':'tong','银':'yin','锦':'jin','长':'chang','阜':'fu','阳':'yang','阿':'a','陇':'long','随':'sui','鞍':'an','马':'ma','驻':'zhu','鸡':'ji','鹤':'he','鹰':'ying','黄':'huang','黑':'hei','齐':'qi','龙':'long'};
+
+function cityPinyin(name) {
+  const c = shortCity(name);
+  if (!c) return '';
+  return PINYIN[c[0]] || 'zzzz';
+}
+
 function shortCity(name) {
   if (!name) return '';
   let s = String(name);
@@ -315,11 +343,13 @@ function renderRegions() {
     const arr = regions[reg];
     if (!arr) continue;
     arr.sort((a, b) => {
-      const ra = CITY_RANK[shortCity(a.city)] ?? 9999;
-      const rb = CITY_RANK[shortCity(b.city)] ?? 9999;
-      if (ra !== rb) return ra - rb;
-      if (a.count !== b.count) return b.count - a.count;
-      return shortCity(a.city).localeCompare(shortCity(b.city), 'zh');
+      const ta = cityTier(a.city), tb = cityTier(b.city);
+      if (ta !== tb) return ta - tb;          // 首都 → 直辖市 → 省会 → 其他
+      const pa = cityPinyin(a.city), pb = cityPinyin(b.city);
+      if (pa !== pb) return pa < pb ? -1 : 1;
+      // 拼音相同按城市名稳定排序
+      const ca = shortCity(a.city), cb = shortCity(b.city);
+      return ca < cb ? -1 : ca > cb ? 1 : 0;
     });
     totalCities += arr.length;
 
@@ -352,7 +382,7 @@ function renderRegions() {
     for (const e of arr) {
       const key = e.prov + '|' + e.city;
       const label = document.createElement('label');
-      label.className = 'chip' + (prevSel[key] ? ' on' : '');
+      label.className = 'chip' + (prevSel[key] ? ' on' : '') + (cityTier(e.city) <= 2 ? ' tier' : '');
       label.title = `${e.prov} · ${shortCity(e.city)}：${[...e.isps].join('/')} 共 ${e.count} 个节点`;
       const dots = ['电信', '联通', '移动'].map(i =>
         e.isps.has(i) ? `<span class="dot ${i === '电信' ? 't' : i === '联通' ? 'u' : 'm'}"></span>` : '').join('');
@@ -471,6 +501,15 @@ function render() {
 }
 
 /* ---------- 测速 ---------- */
+let ringTotal = 0;
+function setRing(done, total) {
+  const C = 2 * Math.PI * 44;
+  const ratio = total > 0 ? Math.min(1, done / total) : 0;
+  $('ringFg').style.strokeDashoffset = String(C * (1 - ratio));
+  $('ringDone').textContent = done;
+  $('ringTotal').textContent = total;
+}
+
 function setRunning(on) {
   $('startBtn').classList.toggle('d-none', on);
   $('stopBtn').classList.toggle('d-none', !on);
@@ -491,7 +530,10 @@ function start() {
   if (!fams.length) { showBanner('请至少选择一种网络（IPv4/IPv6）'); return; }
   if (selectedCities().size === 0) { showBanner('请先选择城市（可按地区整组选择，或点“北上广三网”）'); return; }
   if (!ids.length) { showBanner('当前筛选条件下没有节点，请调整运营商/网络/城市'); return; }
-  collapseCities(true); // 开始测速后收起地区选择器
+  // 环形进度：每个节点（IPv4/IPv6 各自独立份额）占一份
+  ringTotal = ids.length * fams.length;
+  setRing(0, ringTotal);
+  $('ringWrap').classList.remove('d-none');
   setRunning(true);
   results = []; render();
   const url = `/api/speedtest/stream?node_keys=${encodeURIComponent(ids.join(','))}&families=${fams.join(',')}`;
@@ -507,12 +549,18 @@ function start() {
   es.addEventListener('node_result', e => {
     results.push(JSON.parse(e.data));
     render();
+    setRing(results.length, ringTotal);
   });
   es.addEventListener('done', () => {
     if (es) { es.close(); es = null; }
+    setRing(ringTotal, ringTotal);
     setRunning(false);
     $('pbar').style.width = '100%';
     $('statusMsg').textContent = `测速完成，共 ${results.length} 条结果`;
+    setTimeout(scrollToResults, 200);
+  });
+  es.addEventListener('notice', e => {
+    try { showBanner('提示：' + (JSON.parse(e.data).message || '')); } catch (_) {}
   });
   es.addEventListener('error', e => {
     if (e.data) {
@@ -522,6 +570,22 @@ function start() {
     setRunning(false);
     $('statusMsg').textContent = '已停止或连接中断';
   });
+}
+
+/* ---------- 测速完成后滚动到结果 ---------- */
+function scrollToResults() {
+  const el = $('resultsCard');
+  if (!el) return;
+  const top = el.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0) - 12;
+  try {
+    window.scrollTo({ top, behavior: 'smooth' });
+  } catch (_) {
+    window.scrollTo(0, top);
+  }
+  // 兜底：部分环境不支持平滑滚动
+  setTimeout(() => {
+    if ((window.scrollY || 0) < top - 4) window.scrollTo(0, top);
+  }, 400);
 }
 
 /* ---------- 地区选择器收起/展开 ---------- */

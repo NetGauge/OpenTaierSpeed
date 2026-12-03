@@ -566,10 +566,36 @@ func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 
 		family = "IPv6"
 	}
 
-	// IPv6 前置检查：本机无 IPv6 出口时直接给出明确错误，避免静默全失败
+	// IPv6 前置检查：本机无 IPv6 出口时，仍为每个请求节点输出横杠占位行
 	if ipv6 && !HasIPv6() {
 		emit(StageError, 0, 0, 0, 0, ErrNoIPv6.Error())
-		return nil, ErrNoIPv6
+		var rows []TestResult
+		now := time.Now().Format("2006-01-02 15:04:05")
+		for _, ref := range nodeIDs {
+			parts := strings.Split(ref, "|")
+			n := NodeInfo{}
+			if len(parts) > 0 {
+				n.Province = parts[0]
+			}
+			if len(parts) > 1 {
+				n.City = parts[1]
+			}
+			if len(parts) > 2 {
+				n.ISP = parts[2]
+			}
+			n.Name = n.City + n.ISP
+			r := TestResult{
+				Time: now, Node: n, Family: "IPv6", Error: ErrNoIPv6.Error(),
+				LatencyMS: -1, JitterMS: -1, LossPercent: 100,
+				ICMP: LatencyStat{AvgMS: -1, LossPct: 100},
+				TCP:  LatencyStat{AvgMS: -1, LossPct: 100},
+			}
+			rows = append(rows, r)
+			if onNodeResult != nil {
+				onNodeResult(r)
+			}
+		}
+		return rows, ErrNoIPv6
 	}
 
 	// 解析待测节点：支持稳定键 "省|市|运营商"（跨 IPv4/IPv6 通用）或节点 ID。

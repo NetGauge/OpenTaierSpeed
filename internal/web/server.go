@@ -215,6 +215,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		}()
 		var all []engine.TestResult
 		var runErr error
+		var notice string
 		for _, fam := range families {
 			ipv6 := fam == "6"
 			res, err := s.Eng.RunTestFamily(r.Context(), nodeIDs, ipv6,
@@ -227,7 +228,10 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 					s.history.Append(nodeRes)
 					send("node_result", nodeRes)
 				})
-			if err != nil && !errors.Is(err, engine.ErrBusy) {
+			// IPv6 不可用属于“降级”：仍收集横杠占位行，并给出提示
+			if errors.Is(err, engine.ErrNoIPv6) {
+				notice = err.Error()
+			} else if err != nil && !errors.Is(err, engine.ErrBusy) {
 				runErr = err
 				break
 			}
@@ -240,6 +244,9 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 				send("error", map[string]string{"error": runErr.Error()})
 			}
 		} else {
+			if notice != "" {
+				send("notice", map[string]string{"message": notice})
+			}
 			send("done", map[string]any{"results": all})
 		}
 		close(done)
