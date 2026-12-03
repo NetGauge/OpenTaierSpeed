@@ -450,13 +450,9 @@ func main() {
 		return
 	}
 	fmt.Println()
+	// 终端模式：结果只以表格形式输出到终端，不再渲染 PNG / 上传图床。
+	// 保持 noImage 参数兼容（已无图可出），仅提示一次。
 	if *noImage {
 		return
 	}
-	url, err := publishReport(info, rows, modes)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s[!] 结果图失败: %v%s\n", yellow, err, nc)
-		return
-	}
-	fmt.Printf("%s结果图%s  %s\n", cyan, nc, url)
 }
