@@ -45,6 +45,11 @@ type ProgressEvent struct {
 	JitterMS  float64       `json:"jitter_ms"`        // 抖动 ms
 	Family    string        `json:"family,omitempty"` // IPv4/IPv6
 	Message   string        `json:"message"`          // 提示信息
+	// 当前测试节点信息（界面展示“城市+运营商+网络”）
+	NodeName string `json:"node_name,omitempty"`
+	Province string `json:"province,omitempty"`
+	City     string `json:"city,omitempty"`
+	ISP      string `json:"isp,omitempty"`
 }
 
 // TestResult 单次测速结果

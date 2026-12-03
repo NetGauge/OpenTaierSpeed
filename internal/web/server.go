@@ -220,7 +220,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			ipv6 := fam == "6"
 			res, err := s.Eng.RunTestFamily(r.Context(), nodeIDs, ipv6,
 				func(ev engine.ProgressEvent) {
-					ev.Family = fam
+					ev.Family = famFamily(ipv6)
 					send("progress", ev)
 				},
 				func(nodeRes engine.TestResult) {

@@ -670,11 +670,15 @@ func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 
 		}
 		base := i * 100 / total
 		emit(StageInit, base, 0, 0, 0, fmt.Sprintf("[%d/%d] %s", i+1, total, node.Name))
+		cur := *node
 		res, err := e.RunTestSingle(ctx, node, func(ev ProgressEvent) {
 			// 单节点内部进度映射到总体进度区间
 			ev.Percent = base + ev.Percent*(100/total)/100
 			ev.Family = family
-			emit(ev.Stage, ev.Percent, ev.RateMbps, ev.LatencyMS, ev.JitterMS, fmt.Sprintf("[%d/%d] %s", i+1, total, ev.Message))
+			ev.NodeName, ev.Province, ev.City, ev.ISP = cur.Name, cur.Province, cur.City, cur.ISP
+			if onProgress != nil {
+				onProgress(ev)
+			}
 		})
 		if err != nil {
 			// 单节点失败：输出占位行（"-"），继续下一个
