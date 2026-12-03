@@ -75,16 +75,16 @@
           <div class="mb-3">
             <div class="form-label small mb-1">运营商<span class="text-muted2">（必选）</span></div>
             <div id="ispGroup">
-              <label class="chip isp-t"><input class="opt" type="checkbox" value="电信"><span class="box"></span>电信</label>
-              <label class="chip isp-u"><input class="opt" type="checkbox" value="联通"><span class="box"></span>联通</label>
-              <label class="chip isp-m"><input class="opt" type="checkbox" value="移动"><span class="box"></span>移动</label>
+              <label class="chip isp-t"><input class="opt" type="checkbox" value="电信" autocomplete="off"><span class="box"></span>电信</label>
+              <label class="chip isp-u"><input class="opt" type="checkbox" value="联通" autocomplete="off"><span class="box"></span>联通</label>
+              <label class="chip isp-m"><input class="opt" type="checkbox" value="移动" autocomplete="off"><span class="box"></span>移动</label>
             </div>
           </div>
           <div class="mb-3">
             <div class="form-label small mb-1">网络</div>
             <div id="famGroup">
-              <label class="chip on"><input class="opt" type="checkbox" value="4" checked><span class="box"></span>IPv4</label>
-              <label class="chip"><input class="opt" type="checkbox" value="6"><span class="box"></span>IPv6</label>
+              <label class="chip on"><input class="opt" type="checkbox" value="4" checked autocomplete="off"><span class="box"></span>IPv4</label>
+              <label class="chip"><input class="opt" type="checkbox" value="6" autocomplete="off"><span class="box"></span>IPv6</label>
             </div>
           </div>
           <div>
@@ -109,8 +109,8 @@
             <div class="metric" id="selCount">0</div>
             <div class="sub small" id="selDetail">—</div>
           </div>
-          <button id="bsgBtn" class="btn btn-outline-primary btn-sm mb-2">北上广三网（快速选择）</button>
           <button id="refreshBtn" class="btn btn-outline-secondary btn-sm mb-2">刷新节点列表</button>
+          <button id="bsgBtn" class="btn btn-outline-primary btn-sm mb-2">北上广三网-快速开始</button>
           <button id="startBtn" class="btn btn-primary mb-2">开始测速</button>
           <button id="stopBtn" class="btn btn-danger d-none mb-2">停止</button>
         </div>
@@ -221,12 +221,8 @@ async function checkHealth() {
     const d = await (await fetch('/api/health', { cache: 'no-store' })).json();
     if (d && d.ipv6 === false) {
       const chip = document.querySelector('#famGroup input[value="6"]').closest('.chip');
-      chip.style.opacity = '.45';
-      chip.style.cursor = 'not-allowed';
-      chip.title = '本机无 IPv6 出口（容器请用 --network host 或启用 IPv6 网络）';
-      const input = chip.querySelector('input');
-      input.disabled = true;
-      input.checked = false;
+      chip.title = '本机无 IPv6 出口（容器请用 --network host 或启用 IPv6 网络）；仍可选择，结果将显示为 "-"';
+      chip.style.borderColor = '#5a4a2a';
     }
   } catch (e) { /* 探测失败不影响使用 */ }
 }
@@ -628,6 +624,16 @@ $('stopBtn').onclick = () => {
 };
 $('refreshBtn').onclick = () => loadNodes(true);
 $('bsgBtn').onclick = () => {
+  // 一键快速开始：清空其他勾选 → 三运营商 + 双网络 + 北上广三城 → 自动开测
+  $$('#ispGroup input').forEach(i => {
+    i.checked = true;
+    i.closest('.chip').classList.add('on');
+  });
+  $$('#famGroup input').forEach(i => {
+    i.checked = true;
+    i.closest('.chip').classList.toggle('on', i.checked);
+  });
+  renderRegions();               // 依据当前网络重建城市列表
   $$('.city-check').forEach(cb => {
     const city = shortCity(cb.value.split('|')[1] || '');
     const on = ['北京', '上海', '广州'].includes(city);
@@ -635,6 +641,8 @@ $('bsgBtn').onclick = () => {
     cb.closest('.chip').classList.toggle('on', on);
   });
   updateCount();
+  if ($('startBtn').disabled) { showBanner('节点尚未就绪，请稍候再试'); return; }
+  start();                        // 立即开始测速
 };
 $('clearSelBtn').onclick = (e) => {
   e.preventDefault();
@@ -677,6 +685,16 @@ $('copyBtn').onclick = () => {
   navigator.clipboard.writeText(txt).then(() => showBanner('已复制到剪贴板'), () => showBanner('复制失败'));
 };
 
+// 初始化：浏览器可能恢复上次的表单勾选状态，这里强制复位并与 chip 样式同步
+function resetSelections() {
+  $$('#ispGroup input').forEach(i => { i.checked = false; });
+  $$('#famGroup input').forEach(i => { i.checked = i.value === '4' && !i.disabled; });
+  $$('.chip').forEach(chip => {
+    const inp = chip.querySelector('input');
+    if (inp) chip.classList.toggle('on', inp.checked);
+  });
+}
+resetSelections();
 render();
 checkHealth();
 loadNodes(false);
