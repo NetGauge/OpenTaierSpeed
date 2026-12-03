@@ -28,15 +28,26 @@ var cliCmd = &cobra.Command{
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		eng := engine.New()
+		// 交互式 TTY 且未指定 --node/--json 时进入分步菜单
+		if cliNode == "" && !cliJSON && !cliList && cli.IsTTY() {
+			if err := cli.InteractiveMenu(ctx, eng); err != nil {
+				return fmt.Errorf("测速失败: %w", err)
+			}
+			return nil
+		}
 		if cliList {
-			nodes, err := eng.Nodes(ctx, false)
+			nodes, err := eng.Nodes(ctx, false, false)
 			if err != nil {
 				return err
 			}
 			cli.NewRenderer().PrintNodes(nodes)
 			return nil
 		}
-		if err := cli.RunCLITest(ctx, eng, cliNode, cliJSON); err != nil {
+		var ids []string
+		if cliNode != "" {
+			ids = []string{cliNode}
+		}
+		if err := cli.RunCLIBatchExport(ctx, eng, ids, cliJSON); err != nil {
 			return fmt.Errorf("测速失败: %w", err)
 		}
 		return nil

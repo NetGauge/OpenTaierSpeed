@@ -28,13 +28,11 @@ type ResultHistory struct {
 	rows []engine.TestResult
 }
 
-func (h *ResultHistory) Add(r engine.TestResult) {
+// Append 在当前一轮中追加单节点结果
+func (h *ResultHistory) Append(r engine.TestResult) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.rows = append(h.rows, r)
-	if len(h.rows) > 100 {
-		h.rows = h.rows[len(h.rows)-100:]
-	}
 }
 
 func (h *ResultHistory) List() []engine.TestResult {
@@ -93,15 +91,24 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
-	refresh := r.URL.Query().Get("refresh") == "1"
-	nodes, err := s.Eng.Nodes(r.Context(), refresh)
+	q := r.URL.Query()
+	refresh := q.Get("refresh") == "1"
+	ipv6 := q.Get("ipv6") == "1"
+	if refresh {
+		// 手动刷新：更新全量缓存后再返回
+		if err := s.Eng.RefreshNodes(r.Context()); err != nil {
+			// 刷新失败仍返回旧缓存
+		}
+	}
+	nodes, err := s.Eng.Nodes(r.Context(), false, ipv6)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes, "count": len(nodes)})
 }
 
+// handleResults 返回**当前一轮**的测速结果（每轮开始时清空，不保存历史）
 func (s *Server) handleResults(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -121,7 +128,18 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	nodeID := r.URL.Query().Get("node_id")
+	// 多选节点：node_ids=1,2,3；未传则自动选择
+	nodeIDs := []string{}
+	if v := r.URL.Query().Get("node_ids"); v != "" {
+		for _, p := range strings.Split(v, ",") {
+			p = strings.TrimSpace(p)
+			if p != "" {
+				nodeIDs = append(nodeIDs, p)
+			}
+		}
+	}
+	// 每轮测速开始时清空上一轮结果（不保存历史）
+	s.history.Clear()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -153,9 +171,15 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			// 客户端断开引起的响应写入 panic 兜底，避免整个进程崩溃
 			_ = recover()
 		}()
-		res, err := s.Eng.RunTest(r.Context(), nodeID, func(ev engine.ProgressEvent) {
-			send("progress", ev)
-		})
+		res, err := s.Eng.RunTest(r.Context(), nodeIDs,
+			func(ev engine.ProgressEvent) {
+				send("progress", ev)
+			},
+			func(nodeRes engine.TestResult) {
+				// 单节点完成即时推送，前端可实时追加表格行
+				s.history.Append(nodeRes)
+				send("node_result", nodeRes)
+			})
 		if err != nil {
 			if errors.Is(err, engine.ErrBusy) {
 				send("error", map[string]string{"error": "当前有测速任务正在进行"})
@@ -163,8 +187,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 				send("error", map[string]string{"error": err.Error()})
 			}
 		} else {
-			s.history.Add(*res)
-			send("done", res)
+			send("done", map[string]any{"results": res})
 		}
 		close(done)
 	}()
@@ -178,6 +201,8 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 // Run 启动 HTTP 服务并监听 SIGINT/SIGTERM 优雅退出
 func Run(host string, port int) error {
 	eng := engine.New()
+	// 程序启动即拉取全量节点；每周一 0 点自动刷新
+	eng.StartWeeklyRefresh()
 	srv := NewServer(eng)
 	httpSrv := &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", host, port),

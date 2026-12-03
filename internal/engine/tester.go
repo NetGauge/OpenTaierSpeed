@@ -443,39 +443,16 @@ func dequeue(s NodeInfo, uuid string) {
 	_, _ = client.Do(req)
 }
 
-// RunTest 实现 Engine.RunTest：互斥锁保护 + 进度回调 + 超时保护
-func (e *taierEngine) RunTest(ctx context.Context, nodeID string, onProgress func(ProgressEvent)) (*TestResult, error) {
-	// 非阻塞抢锁：已运行则立即返回 ErrBusy
-	if !e.running.CompareAndSwap(false, true) {
-		return nil, ErrBusy
-	}
-	e.busy.Lock()
-	defer func() {
-		e.busy.Unlock()
-		e.running.Store(false)
-	}()
-
+// RunTestSingle 对单个节点执行一轮完整测速（调用方须已持锁）
+func (e *taierEngine) RunTestSingle(ctx context.Context, node *NodeInfo, onProgress func(ProgressEvent)) (*TestResult, error) {
 	start := time.Now()
 	emit := func(stage ProgressStage, pct int, rate, lat, jit float64, msg string) {
 		if onProgress != nil {
 			onProgress(ProgressEvent{Stage: stage, Percent: pct, RateMbps: rate, LatencyMS: lat, JitterMS: jit, Message: msg})
 		}
 	}
-	emit(StageInit, 0, 0, 0, 0, "准备测速")
+	emit(StageInit, 0, 0, 0, 0, "准备测速 ["+node.Name+"]")
 
-	nodes, err := e.Nodes(ctx, false)
-	if err != nil {
-		emit(StageError, 0, 0, 0, 0, err.Error())
-		return nil, err
-	}
-	node := e.pickNode(ctx, nodes, nodeID)
-	if node == nil {
-		err := fmt.Errorf("未找到节点: %s", nodeID)
-		emit(StageError, 0, 0, 0, 0, err.Error())
-		return nil, err
-	}
-
-	// 排队
 	uuid, err := enqueue(*node, makeIMEI(), 200)
 	if err != nil {
 		emit(StageError, 0, 0, 0, 0, err.Error())
@@ -486,19 +463,15 @@ func (e *taierEngine) RunTest(ctx context.Context, nodeID string, onProgress fun
 	// 延迟：ICMP 与 TCP Ping 同时独立测量
 	emit(StagePing, 5, 0, 0, 0, "测量延迟")
 	icmpSt, tcpSt := measureLatencyBoth(node.HostIP, node.Port, 5)
-	// 主延迟字段：ICMP 可用优先 ICMP，否则 TCP
 	lat, jit, loss := icmpSt.avgMS, icmpSt.jitterMS, icmpSt.lossPct
 	if lat < 0 {
 		lat, jit, loss = tcpSt.avgMS, tcpSt.jitterMS, tcpSt.lossPct
 	}
 	emit(StagePing, 15, 0, lat, jit, "延迟完成")
 
-	// 下载
 	down := runPhase(ctx, *node, true, 8, 8, 500, func(rate float64, pct int) {
 		emit(StageDownload, 15+pct*40/100, rate, lat, jit, "下载测速中")
 	})
-
-	// 上传
 	up := runPhase(ctx, *node, false, 4, 8, 500, func(rate float64, pct int) {
 		emit(StageUpload, 55+pct*40/100, rate, lat, jit, "上传测速中")
 	})
@@ -509,12 +482,92 @@ func (e *taierEngine) RunTest(ctx context.Context, nodeID string, onProgress fun
 		LatencyMS:   lat,
 		JitterMS:    jit,
 		LossPercent: loss,
-		ICMP: LatencyStat{AvgMS: icmpSt.avgMS, JitterMS: icmpSt.jitterMS, LossPct: icmpSt.lossPct},
-		TCP:  LatencyStat{AvgMS: tcpSt.avgMS, JitterMS: tcpSt.jitterMS, LossPct: tcpSt.lossPct},
+		ICMP:        LatencyStat{AvgMS: icmpSt.avgMS, JitterMS: icmpSt.jitterMS, LossPct: icmpSt.lossPct},
+		TCP:         LatencyStat{AvgMS: tcpSt.avgMS, JitterMS: tcpSt.jitterMS, LossPct: tcpSt.lossPct},
 		Download:    down,
 		Upload:      up,
 		Elapsed:     time.Since(start).Seconds(),
 	}
 	emit(StageDone, 100, 0, lat, jit, "测速完成")
 	return res, nil
+}
+
+// RunTest 对一个或多个节点**顺序轮流**测速（严格禁止并发）。
+// nodeIDs 为空时自动选择一个最优节点。onProgress 的 Message 中带节点名。
+// 全部完成后 onProgress 收到 StageDone；每个节点完成时回调 onNodeResult。
+func (e *taierEngine) RunTest(ctx context.Context, nodeIDs []string, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error) {
+	// 非阻塞抢锁：已运行则立即返回 ErrBusy
+	if !e.running.CompareAndSwap(false, true) {
+		return nil, ErrBusy
+	}
+	e.busy.Lock()
+	defer func() {
+		e.busy.Unlock()
+		e.running.Store(false)
+	}()
+
+	emit := func(stage ProgressStage, pct int, rate, lat, jit float64, msg string) {
+		if onProgress != nil {
+			onProgress(ProgressEvent{Stage: stage, Percent: pct, RateMbps: rate, LatencyMS: lat, JitterMS: jit, Message: msg})
+		}
+	}
+	emit(StageInit, 0, 0, 0, 0, "准备测速")
+
+	nodes, err := e.Nodes(ctx, false, false)
+	if err != nil {
+		emit(StageError, 0, 0, 0, 0, err.Error())
+		return nil, err
+	}
+
+	// 解析待测节点列表（顺序保持用户选择）
+	var targets []*NodeInfo
+	if len(nodeIDs) == 0 {
+		n := e.pickNode(ctx, nodes, "")
+		if n == nil {
+			emit(StageError, 0, 0, 0, 0, "无可用节点")
+			return nil, fmt.Errorf("无可用节点")
+		}
+		targets = append(targets, n)
+	} else {
+		byID := map[string]*NodeInfo{}
+		for i := range nodes {
+			byID[nodes[i].ID] = &nodes[i]
+		}
+		for _, id := range nodeIDs {
+			if n, ok := byID[id]; ok {
+				targets = append(targets, n)
+			}
+		}
+		if len(targets) == 0 {
+			emit(StageError, 0, 0, 0, 0, "未找到任何指定节点")
+			return nil, fmt.Errorf("未找到任何指定节点")
+		}
+	}
+
+	var results []TestResult
+	total := len(targets)
+	for i, node := range targets {
+		select {
+		case <-ctx.Done():
+			return results, ctx.Err()
+		default:
+		}
+		base := i * 100 / total
+		emit(StageInit, base, 0, 0, 0, fmt.Sprintf("[%d/%d] %s", i+1, total, node.Name))
+		res, err := e.RunTestSingle(ctx, node, func(ev ProgressEvent) {
+			// 单节点内部进度映射到总体进度区间
+			ev.Percent = base + ev.Percent*(100/total)/100
+			emit(ev.Stage, ev.Percent, ev.RateMbps, ev.LatencyMS, ev.JitterMS, fmt.Sprintf("[%d/%d] %s", i+1, total, ev.Message))
+		})
+		if err != nil {
+			// 单节点失败继续下一个
+			continue
+		}
+		results = append(results, *res)
+		if onNodeResult != nil {
+			onNodeResult(*res)
+		}
+	}
+	emit(StageDone, 100, 0, 0, 0, fmt.Sprintf("测速完成（%d/%d 节点成功）", len(results), total))
+	return results, nil
 }

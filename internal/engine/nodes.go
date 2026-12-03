@@ -161,30 +161,32 @@ func fetchNodes(ctx context.Context, base, ip, province, city, oper string, ipv6
 
 // nodeCache 带锁的节点缓存
 type nodeCache struct {
-	mu    sync.RWMutex
-	nodes []NodeInfo
-	base  string
-	exp   time.Time
+	mu     sync.RWMutex
+	nodes  []NodeInfo
+	nodes6 []NodeInfo // IPv6 节点
+	base   string
+	exp    time.Time
 }
 
-func (c *nodeCache) get() ([]NodeInfo, string, bool) {
+func (c *nodeCache) get() ([]NodeInfo, []NodeInfo, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if time.Now().Before(c.exp) && len(c.nodes) > 0 {
-		return c.nodes, c.base, true
+		return c.nodes, c.nodes6, true
 	}
-	return nil, "", false
+	return nil, nil, false
 }
 
-func (c *nodeCache) set(nodes []NodeInfo, base string) {
+func (c *nodeCache) set(v4, v6 []NodeInfo, base string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.nodes = nodes
+	c.nodes = v4
+	c.nodes6 = v6
 	c.base = base
-	c.exp = time.Now().Add(5 * time.Minute)
+	c.exp = time.Now().Add(7 * 24 * time.Hour) // 每周一定时刷新，此处兜底
 }
 
-// provinceCity 省份 → 省会城市映射（保留原 CLI 支持范围）
+// provinceCity 省份 → 省会城市映射（用于全量节点遍历）
 var provinceCity = map[string]string{
 	"北京": "北京", "天津": "天津", "上海": "上海", "重庆": "重庆",
 	"河北": "石家庄", "山西": "太原", "内蒙古": "呼和浩特",
@@ -197,41 +199,152 @@ var provinceCity = map[string]string{
 	"新疆": "乌鲁木齐", "台湾": "台北", "香港": "香港", "澳门": "澳门",
 }
 
-// Nodes 实现 Engine.Nodes：优先读缓存，失效时按出口信息重新拉取
-func (e *taierEngine) Nodes(ctx context.Context, refresh bool) ([]NodeInfo, error) {
-	if !refresh {
-		if nodes, base, ok := e.cache.get(); ok {
-			_ = base
-			return nodes, nil
-		}
-	}
-	_, info, err := FetchClient(ctx)
-	if err != nil {
-		// 缓存旧值兜底
-		if nodes, _, ok := e.cache.get(); ok {
-			return nodes, nil
-		}
-		return nil, err
-	}
-	prov, city := info.Province, info.City
-	if prov == "" {
-		prov = "北京"
-	}
-	if city == "" {
-		city = provinceCity[prov]
-	}
+var ispsAll = []string{ISPTelecom, ISPUnicom, ISPMobile}
+
+var bsgProvinces = map[string]bool{"北京": true, "上海": true, "广东": true}
+
+func isBSG(prov string) bool { return bsgProvinces[prov] }
+
+// fetchAllNodes 遍历 34 省 × 3 运营商拉取全量节点（含 IPv4 与 IPv6）
+// 控制服务器接口按省+市+运营商查询，此处逐组合查询并去重合并
+func (e *taierEngine) fetchAllNodes(ctx context.Context, ip string, ipv6 bool) ([]NodeInfo, error) {
+	seenIdx := map[string]int{}
 	var all []NodeInfo
-	for _, isp := range []string{ISPTelecom, ISPUnicom, ISPMobile} {
-		ns, err := fetchNodes(ctx, e.ctrlBase, info.IP, prov, city, isp, false)
-		if err != nil {
-			continue
+	sem := make(chan struct{}, 6) // 适度并发，避免请求过猛
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for prov, city := range provinceCity {
+		for _, isp := range ispsAll {
+			wg.Add(1)
+			go func(prov, city, isp string) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				ns, err := fetchNodes(ctx, e.ctrlBase, ip, prov, city, isp, ipv6)
+				if err != nil {
+					return
+				}
+				mu.Lock()
+				for _, n := range ns {
+					key := n.ID + "|" + n.ISP
+					if idx, ok := seenIdx[key]; ok {
+						// 同一节点可能被多个省市查询返回：保留归属地标签，
+						// 若新归属是北上广则优先（供北上广三网快速选择）
+						if isBSG(n.Province) && !isBSG(all[idx].Province) {
+							all[idx].Province = n.Province
+							all[idx].City = n.City
+						}
+						continue
+					}
+					seenIdx[key] = len(all)
+					all = append(all, n)
+				}
+				mu.Unlock()
+			}(prov, city, isp)
 		}
-		all = append(all, ns...)
 	}
+	wg.Wait()
 	if len(all) == 0 {
 		return nil, fmt.Errorf("未获取到可用节点")
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
-	e.cache.set(all, e.ctrlBase)
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].Province != all[j].Province {
+			return all[i].Province < all[j].Province
+		}
+		if all[i].ISP != all[j].ISP {
+			return all[i].ISP < all[j].ISP
+		}
+		return all[i].Name < all[j].Name
+	})
 	return all, nil
+}
+
+// loadNodes 全量拉取并写入缓存（v4 + v6 两个列表）
+func (e *taierEngine) loadNodes(ctx context.Context) error {
+	_, info, err := FetchClient(ctx)
+	if err != nil {
+		return err
+	}
+	v4, err := e.fetchAllNodes(ctx, info.IP, false)
+	if err != nil {
+		return err
+	}
+	var v6 []NodeInfo
+	if v6n, err := e.fetchAllNodes(ctx, info.IP, true); err == nil {
+		v6 = v6n
+	}
+	e.cache.set(v4, v6, e.ctrlBase)
+	return nil
+}
+
+// Nodes 实现 Engine.Nodes：优先读缓存，失效时全量重新拉取
+// ipv6=true 返回 IPv6 节点列表
+func (e *taierEngine) Nodes(ctx context.Context, refresh bool, ipv6 bool) ([]NodeInfo, error) {
+	if !refresh {
+		v4, v6, ok := e.cache.get()
+		if ok {
+			if ipv6 {
+				if len(v6) > 0 {
+					return v6, nil
+				}
+			} else {
+				return v4, nil
+			}
+		}
+	}
+	if err := e.loadNodes(ctx); err != nil {
+		// 缓存旧值兜底
+		if v4, v6, ok := e.cache.get(); ok {
+			if ipv6 && len(v6) > 0 {
+				return v6, nil
+			}
+			if !ipv6 && len(v4) > 0 {
+				return v4, nil
+			}
+		}
+		return nil, err
+	}
+	v4, v6, _ := e.cache.get()
+	if ipv6 {
+		return v6, nil
+	}
+	return v4, nil
+}
+
+// StartWeeklyRefresh 启动每周一 0 点自动刷新节点的后台任务
+func (e *taierEngine) StartWeeklyRefresh() {
+	go func() {
+		for {
+			now := time.Now()
+			// 距下一个周一 0 点
+			next := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+			days := (int(time.Monday) - int(now.Weekday()) + 7) % 7
+			if days == 0 && now.Hour() >= 0 {
+				// 今天已是周一：若已过 0 点则到下周一
+				days = 7
+			}
+			next = next.AddDate(0, 0, days)
+			time.Sleep(time.Until(next))
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			_ = e.loadNodes(ctx)
+			cancel()
+		}
+	}()
+}
+
+// RefreshNodes 手动刷新节点缓存
+func (e *taierEngine) RefreshNodes(ctx context.Context) error {
+	return e.loadNodes(ctx)
+}
+
+// BSGNodes 返回北上广三网节点（IPv4 或 IPv6）
+func BSGNodes(all []NodeInfo) []NodeInfo {
+	bsg := map[string]bool{"北京": true, "上海": true, "广东": true}
+	var out []NodeInfo
+	for _, n := range all {
+		if bsg[n.Province] {
+			out = append(out, n)
+		}
+	}
+	return out
 }

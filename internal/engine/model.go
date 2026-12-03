@@ -83,9 +83,11 @@ type Options struct {
 
 // Engine 抽象测速引擎，供 CLI 与 Web 消费
 type Engine interface {
-	// Nodes 获取（缓存）可用节点列表
-	Nodes(ctx context.Context, refresh bool) ([]NodeInfo, error)
-	// RunTest 对指定节点执行测速；onProgress 每 200~500ms 回调一次。
-	// 同一时刻只允许一个测速任务：冲突时立即返回 ErrBusy。
-	RunTest(ctx context.Context, nodeID string, onProgress func(ProgressEvent)) (*TestResult, error)
+	// Nodes 获取（缓存）可用节点列表；ipv6=true 返回 IPv6 节点
+	Nodes(ctx context.Context, refresh bool, ipv6 bool) ([]NodeInfo, error)
+	// RefreshNodes 手动刷新全量节点缓存
+	RefreshNodes(ctx context.Context) error
+	// RunTest 对一个或多个节点**顺序轮流**测速（严格禁止并发）。
+	// nodeIDs 为空时自动选择最优节点；onNodeResult 每个节点完成时回调。
+	RunTest(ctx context.Context, nodeIDs []string, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error)
 }
