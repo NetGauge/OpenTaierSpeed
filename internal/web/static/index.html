@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TaierSpeedtest 全球网测</title>
+<title>OpenTaierSpeed</title>
 <link rel="stylesheet" href="/static/css/bootstrap.min.css">
 <style>
 body{background:#1f1e2a;color:#e8e6e3;font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
@@ -24,7 +24,7 @@ body{background:#1f1e2a;color:#e8e6e3;font-family:system-ui,-apple-system,"Segoe
 <div class="container py-4" style="max-width:960px">
   <div class="d-flex align-items-center mb-4">
     <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#75b8a6" stroke-width="2" stroke-linecap="round" class="me-2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-    <h4 class="mb-0" style="color:#75b8a6">TaierSpeedtest 全球网测</h4>
+    <h4 class="mb-0" style="color:#75b8a6">OpenTaierSpeed</h4>
   </div>
 
   <div class="card mb-3">
@@ -75,7 +75,7 @@ body{background:#1f1e2a;color:#e8e6e3;font-family:system-ui,-apple-system,"Segoe
     <div class="card-body">
       <div class="table-responsive">
         <table class="table table-striped table-hover table-bordered align-middle mb-0">
-          <thead><tr><th>测试时间</th><th>节点名称</th><th>运营商</th><th>延迟(ms)</th><th>抖动(ms)</th><th>下载(Mbps)</th><th>上传(Mbps)</th></tr></thead>
+          <thead><tr><th>测试时间</th><th>节点名称</th><th>运营商</th><th>ICMP(ms)</th><th>TCPing(ms)</th><th>抖动(ms)</th><th>下载(Mbps)</th><th>上传(Mbps)</th></tr></thead>
           <tbody id="resultBody"><tr><td colspan="7" class="text-center text-muted2">暂无测速记录</td></tr></tbody>
         </table>
       </div>
@@ -91,12 +91,14 @@ function ispBadge(isp){
   const c=isp.includes('电信')?'bg-isp-t':isp.includes('联通')?'bg-isp-u':isp.includes('移动')?'bg-isp-m':'bg-secondary';
   return `<span class="badge ${c}">${isp||'-'}</span>`;
 }
+function fmtLat(v){return v>=0?v.toFixed(1):'-'}
 function render(){
   const tb=$('resultBody');
-  if(!results.length){tb.innerHTML='<tr><td colspan="7" class="text-center text-muted2">暂无测速记录</td></tr>';return}
+  if(!results.length){tb.innerHTML='<tr><td colspan="8" class="text-center text-muted2">暂无测速记录</td></tr>';return}
   tb.innerHTML=results.map(r=>`<tr>
     <td>${r.time}</td><td>${r.node.name}</td><td>${ispBadge(r.node.isp)}</td>
-    <td>${r.latency_ms.toFixed(1)}</td><td>${r.jitter_ms.toFixed(1)}</td>
+    <td>${fmtLat(r.icmp?.avg_ms)}</td><td>${fmtLat(r.tcp?.avg_ms)}</td>
+    <td>${r.jitter_ms.toFixed(1)}</td>
     <td>${r.download_mbps.toFixed(2)}</td><td>${r.upload_mbps.toFixed(2)}</td></tr>`).join('');
 }
 async function loadNodes(refresh){
@@ -153,7 +155,8 @@ $('clearBtn').onclick=async()=>{
   results=[];render();
 };
 $('copyBtn').onclick=()=>{
-  const txt=results.map(r=>`${r.time}\t${r.node.name}\t${r.node.isp}\t${r.latency_ms.toFixed(1)}ms\t${r.jitter_ms.toFixed(1)}ms\t↓${r.download_mbps.toFixed(2)}Mbps\t↑${r.upload_mbps.toFixed(2)}Mbps`).join('\n');
+  const fmt=v=>v>=0?v.toFixed(1)+'ms':'-';
+  const txt=results.map(r=>`${r.time}\t${r.node.name}\t${r.node.isp}\tICMP ${fmt(r.icmp?.avg_ms)}\tTCPing ${fmt(r.tcp?.avg_ms)}\t抖动${r.jitter_ms.toFixed(1)}ms\t↓${r.download_mbps.toFixed(2)}Mbps\t↑${r.upload_mbps.toFixed(2)}Mbps`).join('\n');
   navigator.clipboard.writeText(txt).then(()=>alert('已复制'),()=>alert('复制失败'));
 };
 loadNodes(false);

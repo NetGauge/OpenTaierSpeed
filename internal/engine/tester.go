@@ -90,20 +90,16 @@ func (e *taierEngine) pickNode(ctx context.Context, nodes []NodeInfo, key string
 	return nil
 }
 
-// measureLatency 延迟 + 抖动 + 丢包率
-func measureLatencyStats(ip string, port int, count int) (avgMS, jitterMS, lossPct float64) {
-	var samples []float64
-	if rtt := icmpPingMS(ip, count); rtt > 0.1 {
-		// ICMP 已拿到平均，抖动用 tcping 复测
-		samples = tcpSamples(ip, port, count)
-		if len(samples) == 0 {
-			return rtt, 0, 0
-		}
-	} else {
-		samples = tcpSamples(ip, port, count)
-	}
+// latencyStats 单次探测的统计结果
+type latencyStats struct {
+	avgMS    float64
+	jitterMS float64
+	lossPct  float64
+}
+
+func statsFromSamples(samples []float64, sent int) latencyStats {
 	if len(samples) == 0 {
-		return -1, 0, 100
+		return latencyStats{avgMS: -1, lossPct: 100}
 	}
 	sum := 0.0
 	for _, v := range samples {
@@ -115,36 +111,28 @@ func measureLatencyStats(ip string, port int, count int) (avgMS, jitterMS, lossP
 		variance += (v - avg) * (v - avg)
 	}
 	variance /= float64(len(samples))
-	return avg, sqrt(variance), 0
+	loss := float64(sent-len(samples)) * 100 / float64(sent)
+	return latencyStats{avgMS: avg, jitterMS: sqrt(variance), lossPct: loss}
 }
 
-func sqrt(x float64) float64 { return math.Sqrt(x) }
-
-func tcpOK(ip string, port int) bool {
-	c, err := net.DialTimeout("tcp", hostPort(ip, port), 2*time.Second)
-	if err != nil {
-		return false
-	}
-	_ = c.Close()
-	return true
+// measureLatencyBoth 同时测量 ICMP Ping 与 TCP Ping，两者独立出结果
+func measureLatencyBoth(ip string, port int, count int) (icmp, tcp latencyStats) {
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		icmp = icmpStats(ip, count)
+	}()
+	go func() {
+		defer wg.Done()
+		tcp = tcpStats(ip, port, count)
+	}()
+	wg.Wait()
+	return
 }
 
-func tcpSamples(ip string, port, count int) []float64 {
-	var samples []float64
-	for i := 0; i < count; i++ {
-		t0 := time.Now()
-		c, err := net.DialTimeout("tcp", hostPort(ip, port), 2*time.Second)
-		if err != nil {
-			continue
-		}
-		d := time.Since(t0).Seconds() * 1000
-		_ = c.Close()
-		samples = append(samples, d)
-	}
-	return samples
-}
-
-func icmpPingMS(ip string, count int) float64 {
+// icmpStats ICMP Ping：解析 ping 输出的平均/抖动/丢包
+func icmpStats(ip string, count int) latencyStats {
 	args := []string{"-n", "-c", strconv.Itoa(count), "-W", "1"}
 	if strings.Contains(ip, ":") {
 		args = append(args, "-6")
@@ -155,7 +143,7 @@ func icmpPingMS(ip string, count int) float64 {
 	cmd := exec.CommandContext(ctx, "ping", args...)
 	out, err := cmd.Output()
 	if err != nil {
-		return -1
+		return latencyStats{avgMS: -1, lossPct: 100}
 	}
 	var times []float64
 	sc := bufio.NewScanner(strings.NewReader(string(out)))
@@ -171,14 +159,34 @@ func icmpPingMS(ip string, count int) float64 {
 			times = append(times, v)
 		}
 	}
-	if len(times) == 0 {
-		return -1
+	return statsFromSamples(times, count)
+}
+
+// tcpStats TCP Ping：TCP 握手耗时
+func tcpStats(ip string, port, count int) latencyStats {
+	var samples []float64
+	for i := 0; i < count; i++ {
+		t0 := time.Now()
+		c, err := net.DialTimeout("tcp", hostPort(ip, port), 2*time.Second)
+		if err != nil {
+			continue
+		}
+		d := time.Since(t0).Seconds() * 1000
+		_ = c.Close()
+		samples = append(samples, d)
 	}
-	sum := 0.0
-	for _, t := range times {
-		sum += t
+	return statsFromSamples(samples, count)
+}
+
+func sqrt(x float64) float64 { return math.Sqrt(x) }
+
+func tcpOK(ip string, port int) bool {
+	c, err := net.DialTimeout("tcp", hostPort(ip, port), 2*time.Second)
+	if err != nil {
+		return false
 	}
-	return sum / float64(len(times))
+	_ = c.Close()
+	return true
 }
 
 // --- 速率采样（保持原速率计算公式） ---
@@ -475,9 +483,14 @@ func (e *taierEngine) RunTest(ctx context.Context, nodeID string, onProgress fun
 	}
 	defer dequeue(*node, uuid)
 
-	// 延迟
+	// 延迟：ICMP 与 TCP Ping 同时独立测量
 	emit(StagePing, 5, 0, 0, 0, "测量延迟")
-	lat, jit, loss := measureLatencyStats(node.HostIP, node.Port, 5)
+	icmpSt, tcpSt := measureLatencyBoth(node.HostIP, node.Port, 5)
+	// 主延迟字段：ICMP 可用优先 ICMP，否则 TCP
+	lat, jit, loss := icmpSt.avgMS, icmpSt.jitterMS, icmpSt.lossPct
+	if lat < 0 {
+		lat, jit, loss = tcpSt.avgMS, tcpSt.jitterMS, tcpSt.lossPct
+	}
 	emit(StagePing, 15, 0, lat, jit, "延迟完成")
 
 	// 下载
@@ -496,6 +509,8 @@ func (e *taierEngine) RunTest(ctx context.Context, nodeID string, onProgress fun
 		LatencyMS:   lat,
 		JitterMS:    jit,
 		LossPercent: loss,
+		ICMP: LatencyStat{AvgMS: icmpSt.avgMS, JitterMS: icmpSt.jitterMS, LossPct: icmpSt.lossPct},
+		TCP:  LatencyStat{AvgMS: tcpSt.avgMS, JitterMS: tcpSt.jitterMS, LossPct: tcpSt.lossPct},
 		Download:    down,
 		Upload:      up,
 		Elapsed:     time.Since(start).Seconds(),

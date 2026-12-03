@@ -1,34 +1,44 @@
-# TaierSpeedtest（OpenTaierSpeed）
+# OpenTaierSpeed
 
-全球网测（泰尔测速）Linux 客户端。协议还原自 `com.cnspeedtest.globalspeed` 4.4.8。
+基于 Go 语言的国内网络测速工具，对接泰尔测速节点，协议还原自 `com.cnspeedtest.globalspeed` 4.4.8。
 
-纯 Go 单二进制，**双模式**（CLI 终端测速 + Web 单页面服务），静态资源（Bootstrap 5、字体）全部 `//go:embed` 内嵌，**零外部 CDN / 零运行时依赖**，离线内网可用。
+纯 Go 单二进制，**CLI + Web 双模式**，Bootstrap 5 等静态资源全部 `//go:embed` 内嵌，**零外部 CDN、零运行时依赖**，离线内网环境可用。
+
+## 特性
+
+- **ICMP Ping 与 TCP Ping 双探测**：每次测速同时给出两种独立结果（平均延迟、抖动、丢包率），ICMP 被墙或禁 ICMP 的环境也能拿到 TCPing 数据
+- **单二进制双模式**：默认启动 Web 服务，也可用子命令在终端测速
+- **Web 单页面**：SSE 实时推送进度，Bootstrap 5 响应式界面，本地内嵌无 CDN
+- **中文终端表格**：go-pretty + go-runewidth，CJK 宽字符精确对齐
+- **并发保护**：全局互斥锁，同一时刻仅允许一个测速任务
+- **多架构镜像**：GitHub Actions 自动构建 linux/amd64 + arm64，发布到 GHCR
 
 ## 目录结构
 
 ```text
 .
-├── cmd/                    # 命令行入口（cobra 子命令）
+├── cmd/                    # cobra 子命令入口
 │   ├── root.go             # 根命令（默认执行 serve）
 │   ├── serve.go            # Web 服务模式
 │   └── cli.go              # 终端测速模式
 ├── internal/
-│   ├── engine/             # 【核心层】测速引擎（与 UI 完全解耦）
-│   │   ├── model.go        # NodeInfo / ProgressEvent / TestResult
+│   ├── engine/             # 测速引擎（与 UI 完全解耦）
+│   │   ├── model.go        # NodeInfo / ProgressEvent / TestResult / LatencyStat
 │   │   ├── nodes.go        # 泰尔节点获取、缓存、筛选
-│   │   └── tester.go       # 测速调度（Ping/下载/上传）+ 全局互斥锁
-│   ├── cli/                # 【终端表现层】进度条 + 中文对齐表格
+│   │   └── tester.go       # 测速调度（ICMP+TCP 双 Ping / 下载 / 上传）+ 全局互斥锁
+│   ├── cli/                # 终端表现层：进度刷新 + 中文对齐表格
 │   │   └── renderer.go
-│   └── web/                # 【Web 表现层】HTTP + SSE + 内嵌静态资源
+│   └── web/                # Web 表现层：HTTP + SSE + 内嵌静态资源
 │       ├── server.go
 │       ├── handler.go
-│       └── static/         # 本地 Bootstrap 5.3 + index.html
+│       └── static/
 │           ├── index.html
 │           ├── css/bootstrap.min.css
 │           └── js/bootstrap.bundle.min.js
 ├── main.go
-├── Dockerfile              # 多阶段极简构建
-└── docker-compose.yml
+├── Dockerfile
+├── docker-compose.yml
+└── .github/workflows/      # Go CI + Docker 镜像发布
 ```
 
 ## 本地编译
@@ -46,7 +56,16 @@ go build -o speedtest .
 ./speedtest cli --json         # 纯 JSON 输出
 ```
 
-测速过程实时刷新进度（阶段 / 百分比 / 瞬时速率 / 延迟）；完成后输出支持东亚宽字符对齐的表格（基于 `go-pretty` + `go-runewidth`，中文节点名不会导致竖线错位）。非 TTY（日志重定向）时自动降级为换行输出。
+测速过程实时刷新进度（阶段 / 百分比 / 瞬时速率 / 延迟）；完成后输出终端表格，**同时展示 ICMP 与 TCPing 两列延迟**。非 TTY（日志重定向）时自动降级为换行输出。
+
+JSON 输出示例（节选）：
+
+```json
+{
+  "icmp": {"avg_ms": 16.0, "jitter_ms": 2.1, "loss_pct": 0},
+  "tcp":  {"avg_ms": 15.4, "jitter_ms": 1.9, "loss_pct": 0}
+}
+```
 
 ## Web 模式（默认）
 
@@ -58,9 +77,9 @@ PORT=9000 ./speedtest serve    # 环境变量 PORT 也可指定
 
 浏览器打开 `http://<host>:8080`：
 
-- 控制区：节点下拉框（自动最优 + 按运营商分组）、刷新节点、开始/停止
-- 实时状态区：Bootstrap 进度条 + 延迟 / 下载 / 上传指标卡片
-- 结果表格区：响应式表格，支持清空记录、一键复制
+- **控制区**：节点下拉框（自动最优 + 按运营商分组）、刷新节点、开始/停止
+- **实时状态区**：Bootstrap 进度条 + 延迟 / 下载 / 上传指标卡片
+- **结果表格区**：响应式表格（ICMP / TCPing 双延迟列），支持清空记录、一键复制
 
 ### API
 
@@ -70,22 +89,20 @@ PORT=9000 ./speedtest serve    # 环境变量 PORT 也可指定
 | GET | `/static/*` | 内嵌 Bootstrap / 静态资源 |
 | GET | `/api/nodes` | 节点列表（`?refresh=1` 强制刷新） |
 | GET/DELETE | `/api/results` | 结果历史 / 清空 |
-| GET | `/api/speedtest/stream?node_id=` | SSE 实时推送 `progress` 事件，完成时 `done` 事件携带完整结果 |
+| GET | `/api/speedtest/stream?node_id=` | SSE 实时推送 `progress` 事件；完成时 `done` 事件携带完整结果 |
 
 ### 并发保护
 
 测速会占满带宽，引擎层用 `sync.Mutex` + 原子运行标志保证**同一时刻只有一个测速任务**：
-CLI 冲突时提示「当前有测速任务正在进行」；Web API 冲突时 SSE 推送 `error` 事件（HTTP 层由握手后的 SSE 事件承载语义）。
+CLI 冲突时提示「当前有测速任务正在进行」；Web API 冲突时 SSE 推送 `error` 事件。
 
 客户端断开 SSE 连接时，通过 `r.Context().Done()` 自动取消底层测速，锁随即释放。
 
 ## Docker
 
-### 构建
+镜像由 **GitHub Actions** 自动构建并发布到 GitHub Container Registry：
 
-镜像由 **GitHub Actions** 自动构建并发布到 GitHub Container Registry (ghcr.io)，无需手动构建：
-
-- 推送到 `main` 分支 → 构建并推送 `ghcr.io/netgauge/opentaierspeed:latest`
+- 推送到 `main` 分支 → `ghcr.io/netgauge/opentaierspeed:latest`
 - 推送标签（`v1.0.0` 等）→ 额外生成版本标签 `ghcr.io/netgauge/opentaierspeed:v1.0.0`
 
 本地手动构建（可选）：
@@ -94,9 +111,7 @@ CLI 冲突时提示「当前有测速任务正在进行」；Web API 冲突时 S
 docker build -t opentaierspeed:local .
 ```
 
-多阶段构建：`golang:1.23-alpine` 编译（`CGO_ENABLED=0` + `-ldflags="-s -w"`），`alpine:latest` 运行（含 `ca-certificates`、时区 `Asia/Shanghai`），目标镜像 < 25MB。
-
-### 运行
+多阶段构建：`golang:1.23-alpine` 编译（`CGO_ENABLED=0` + `-ldflags="-s -w"`），`alpine` 运行（含 `ca-certificates`、时区 `Asia/Shanghai`）。
 
 **Web 模式后台运行：**
 
@@ -118,7 +133,9 @@ docker exec -it speedtest /app/speedtest cli
 docker run --rm ghcr.io/netgauge/opentaierspeed:latest cli
 ```
 
+> 注意：容器内 ICMP Ping 需要 `--cap-add=NET_RAW`（Alpine 镜像默认具备）；若宿主机禁用，CLI 会自动只用 TCPing 结果。
+
 ## 说明
 
-- 延迟优先 ICMP Ping，否则 HTTP tcping；同时输出抖动与丢包率
+- ICMP 与 TCP Ping 并发独立测量，互为冗余
 - 仅供个人网络质量测试

@@ -61,10 +61,12 @@ func (r *Renderer) ProgressLine(ev engine.ProgressEvent) {
 	}[ev.Stage]
 	line := fmt.Sprintf("[%s] %3d%%  %8.2f Mbps  %6.1f ms  %s",
 		stage, ev.Percent, ev.RateMbps, ev.LatencyMS, ev.Message)
+	// 进度始终输出到 stderr，stdout 专供结果表格 / JSON
+	target := r.Err
 	if r.IsTTY {
-		fmt.Fprintf(r.Out, "\r\033[2K%s", line)
+		fmt.Fprintf(target, "\r\033[2K%s", line)
 	} else {
-		fmt.Fprintln(r.Out, line)
+		fmt.Fprintln(target, line)
 	}
 }
 
@@ -79,11 +81,25 @@ func (r *Renderer) ProgressDone() {
 func (r *Renderer) PrintResult(res *engine.TestResult) {
 	t := table.NewWriter()
 	t.SetOutputMirror(r.Out)
-	t.AppendHeader(table.Row{"节点名称", "运营商", "延迟(ms)", "抖动(ms)", "下载(Mbps)", "上传(Mbps)", "耗时(s)"})
+	t.AppendHeader(table.Row{"节点名称", "运营商", "ICMP(ms)", "TCPing(ms)", "抖动(ms)", "下载(Mbps)", "上传(Mbps)", "耗时(s)"})
+	icmpCell, tcpCell := "-", "-"
+	if res.ICMP.AvgMS >= 0 {
+		icmpCell = fmt.Sprintf("%.1f", res.ICMP.AvgMS)
+	}
+	if res.TCP.AvgMS >= 0 {
+		tcpCell = fmt.Sprintf("%.1f", res.TCP.AvgMS)
+	}
+	jitter := res.JitterMS
+	if jitter <= 0 && res.ICMP.AvgMS >= 0 {
+		jitter = res.ICMP.JitterMS
+	}
+	if jitter <= 0 && res.TCP.AvgMS >= 0 {
+		jitter = res.TCP.JitterMS
+	}
 	t.AppendRow(table.Row{
 		res.Node.Name, res.Node.ISP,
-		fmt.Sprintf("%.1f", res.LatencyMS),
-		fmt.Sprintf("%.1f", res.JitterMS),
+		icmpCell, tcpCell,
+		fmt.Sprintf("%.1f", jitter),
 		fmt.Sprintf("%.2f", res.Download),
 		fmt.Sprintf("%.2f", res.Upload),
 		fmt.Sprintf("%.1f", res.Elapsed),
@@ -118,7 +134,10 @@ func RunCLITest(ctx context.Context, eng engine.Engine, node string, jsonOut boo
 		if ev.Stage == engine.StageDone || ev.Stage == engine.StageError {
 			r.ProgressDone()
 		}
-		r.ProgressLine(ev)
+		if !jsonOut {
+			// JSON 模式下进度走 stderr，保证 stdout 只有纯 JSON
+			r.ProgressLine(ev)
+		}
 	})
 	if err != nil {
 		if err == engine.ErrBusy {

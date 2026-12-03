@@ -50,12 +50,21 @@ type ProgressEvent struct {
 type TestResult struct {
 	Time        string   `json:"time"`          // 测试时间
 	Node        NodeInfo `json:"node"`          // 节点信息
-	LatencyMS   float64  `json:"latency_ms"`    // 平均延迟 ms
-	JitterMS    float64  `json:"jitter_ms"`     // 抖动 ms
-	LossPercent float64  `json:"loss_percent"`  // 丢包率 %
+	LatencyMS   float64  `json:"latency_ms"`    // 平均延迟 ms（ICMP 优先，不可用时取 TCP）
+	JitterMS    float64  `json:"jitter_ms"`     // 抖动 ms（同上）
+	LossPercent float64  `json:"loss_percent"`  // 丢包率 %（同上）
+	ICMP        LatencyStat `json:"icmp"`       // ICMP Ping 独立结果
+	TCP         LatencyStat `json:"tcp"`        // TCP Ping（tcping）独立结果
 	Download    float64  `json:"download_mbps"` // 下载速率 Mbps
 	Upload      float64  `json:"upload_mbps"`   // 上传速率 Mbps
 	Elapsed     float64  `json:"elapsed_s"`     // 耗时 s
+}
+
+// LatencyStat 单一探测方式的延迟统计
+type LatencyStat struct {
+	AvgMS    float64 `json:"avg_ms"`    // 平均延迟 ms（-1 = 不可用）
+	JitterMS float64 `json:"jitter_ms"` // 抖动 ms
+	LossPct  float64 `json:"loss_pct"`  // 丢包率 %
 }
 
 // ErrBusy 已有测速任务进行中
