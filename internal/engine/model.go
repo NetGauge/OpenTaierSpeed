@@ -1,0 +1,82 @@
+package engine
+
+import "context"
+
+// ISP 运营商名称
+const (
+	ISPTelecom = "电信"
+	ISPUnicom  = "联通"
+	ISPMobile  = "移动"
+)
+
+// NodeInfo 泰尔测速节点信息
+type NodeInfo struct {
+	ID       string `json:"id"`        // 节点 ID（hostid）
+	Name     string `json:"name"`      // 节点名称（hostname）
+	ISP      string `json:"isp"`       // 运营商：电信/联通/移动
+	Province string `json:"province"`  // 省份
+	City     string `json:"city"`      // 城市
+	HostIP   string `json:"host_ip"`   // 测速服务器 IP
+	Port     int    `json:"port"`      // 测速服务器端口
+	PName    string `json:"pname"`     // 节点展示名
+}
+
+// Addr 测速服务器 host:port
+func (n NodeInfo) Addr() string { return hostPort(n.HostIP, n.Port) }
+
+// ProgressStage 测速阶段
+type ProgressStage string
+
+const (
+	StageInit     ProgressStage = "init"
+	StagePing     ProgressStage = "ping"
+	StageDownload ProgressStage = "download"
+	StageUpload   ProgressStage = "upload"
+	StageDone     ProgressStage = "done"
+	StageError    ProgressStage = "error"
+)
+
+// ProgressEvent 实时进度事件（CLI 与 Web 共用）
+type ProgressEvent struct {
+	Stage      ProgressStage `json:"stage"`       // 当前阶段
+	Percent    int           `json:"percent"`     // 0-100
+	RateMbps   float64       `json:"rate_mbps"`   // 瞬时速率 Mbps
+	LatencyMS  float64       `json:"latency_ms"`  // 当前延迟 ms
+	JitterMS   float64       `json:"jitter_ms"`   // 抖动 ms
+	Message    string        `json:"message"`     // 提示信息
+}
+
+// TestResult 单次测速结果
+type TestResult struct {
+	Time        string   `json:"time"`          // 测试时间
+	Node        NodeInfo `json:"node"`          // 节点信息
+	LatencyMS   float64  `json:"latency_ms"`    // 平均延迟 ms
+	JitterMS    float64  `json:"jitter_ms"`     // 抖动 ms
+	LossPercent float64  `json:"loss_percent"`  // 丢包率 %
+	Download    float64  `json:"download_mbps"` // 下载速率 Mbps
+	Upload      float64  `json:"upload_mbps"`   // 上传速率 Mbps
+	Elapsed     float64  `json:"elapsed_s"`     // 耗时 s
+}
+
+// ErrBusy 已有测速任务进行中
+var ErrBusy = errBusy{}
+
+type errBusy struct{}
+
+func (errBusy) Error() string { return "当前有测速任务正在进行" }
+
+// Options 单次测速参数
+type Options struct {
+	Node      string // 节点 ID 或名称关键词；空 = 自动选择
+	Province  string // 省份/城市过滤（自动选择时）
+	DurationS int    // 每方向秒数
+}
+
+// Engine 抽象测速引擎，供 CLI 与 Web 消费
+type Engine interface {
+	// Nodes 获取（缓存）可用节点列表
+	Nodes(ctx context.Context, refresh bool) ([]NodeInfo, error)
+	// RunTest 对指定节点执行测速；onProgress 每 200~500ms 回调一次。
+	// 同一时刻只允许一个测速任务：冲突时立即返回 ErrBusy。
+	RunTest(ctx context.Context, nodeID string, onProgress func(ProgressEvent)) (*TestResult, error)
+}

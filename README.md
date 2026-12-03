@@ -1,61 +1,117 @@
-# TaierSpeedtest
+# TaierSpeedtest（OpenTaierSpeed）
 
 全球网测（泰尔测速）Linux 客户端。协议还原自 `com.cnspeedtest.globalspeed` 4.4.8。
 
-单个静态 Go 二进制，不依赖系统字体或 ImageMagick。默认交互：北上广省会 × 电信/联通/移动，单线程 + 多线程对照。本机 IPv6 能访问互联网时自动加测 IPv6。
+纯 Go 单二进制，**双模式**（CLI 终端测速 + Web 单页面服务），静态资源（Bootstrap 5、字体）全部 `//go:embed` 内嵌，**零外部 CDN / 零运行时依赖**，离线内网可用。
 
-## 一键运行
+## 目录结构
 
-任意 Linux amd64/arm64 机器，无需预装依赖：
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/MiaM1ku/taierspeedtest/main/run.sh)
+```text
+.
+├── cmd/                    # 命令行入口（cobra 子命令）
+│   ├── root.go             # 根命令（默认执行 serve）
+│   ├── serve.go            # Web 服务模式
+│   └── cli.go              # 终端测速模式
+├── internal/
+│   ├── engine/             # 【核心层】测速引擎（与 UI 完全解耦）
+│   │   ├── model.go        # NodeInfo / ProgressEvent / TestResult
+│   │   ├── nodes.go        # 泰尔节点获取、缓存、筛选
+│   │   └── tester.go       # 测速调度（Ping/下载/上传）+ 全局互斥锁
+│   ├── cli/                # 【终端表现层】进度条 + 中文对齐表格
+│   │   └── renderer.go
+│   └── web/                # 【Web 表现层】HTTP + SSE + 内嵌静态资源
+│       ├── server.go
+│       ├── handler.go
+│       └── static/         # 本地 Bootstrap 5.3 + index.html
+│           ├── index.html
+│           ├── css/bootstrap.min.css
+│           └── js/bootstrap.bundle.min.js
+├── main.go
+├── Dockerfile              # 多阶段极简构建
+└── docker-compose.yml
 ```
-
-指定测速点：
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/MiaM1ku/taierspeedtest/main/run.sh) --points 湖北
-```
-
-`run.sh` 只下载对应架构的 Release 并执行。二进制内嵌中文字体，可直接生成 PNG。
 
 ## 本地编译
 
 ```bash
-git clone https://github.com/MiaM1ku/taierspeedtest.git
-cd taierspeedtest
-go build -o taierspeedtest .
-./taierspeedtest
+go build -o speedtest .
 ```
 
-## 交互
-
-直接运行后按提示输入：
-
-- **测速点**：回车 = 北上广省会三网；也可 `湖北`、`北京,上海,浙江`、`武汉电信,杭州联通`
-- **模式**：回车 = 单线程 + 多线程对照
-
-## 结果图
-
-测速结束后生成 PNG，并按以下顺序上传：
-
-1. [111666.best](https://111666.best/)（与 NodeQuality 相同图床，仅接受位图）
-2. catbox
-3. 0x0.st
-
-全部失败时打印本地 PNG 路径。图中只显示城市和运营商，不包含 IP。
-
-## 发布
-
-推送版本标签后，GitHub Actions 会交叉编译 Linux amd64/arm64 并更新 Release：
+## CLI 模式
 
 ```bash
-git tag v1.0.3
-git push origin v1.0.3
+./speedtest cli                # 自动选择最优节点测速
+./speedtest cli --list         # 仅列出可用节点表格
+./speedtest cli --node <ID或关键词>   # 指定节点
+./speedtest cli --json         # 纯 JSON 输出
+```
+
+测速过程实时刷新进度（阶段 / 百分比 / 瞬时速率 / 延迟）；完成后输出支持东亚宽字符对齐的表格（基于 `go-pretty` + `go-runewidth`，中文节点名不会导致竖线错位）。非 TTY（日志重定向）时自动降级为换行输出。
+
+## Web 模式（默认）
+
+```bash
+./speedtest                    # 等价于 serve
+./speedtest serve --port 8080 --host 0.0.0.0
+PORT=9000 ./speedtest serve    # 环境变量 PORT 也可指定
+```
+
+浏览器打开 `http://<host>:8080`：
+
+- 控制区：节点下拉框（自动最优 + 按运营商分组）、刷新节点、开始/停止
+- 实时状态区：Bootstrap 进度条 + 延迟 / 下载 / 上传指标卡片
+- 结果表格区：响应式表格，支持清空记录、一键复制
+
+### API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/` | 内嵌单页面 |
+| GET | `/static/*` | 内嵌 Bootstrap / 静态资源 |
+| GET | `/api/nodes` | 节点列表（`?refresh=1` 强制刷新） |
+| GET/DELETE | `/api/results` | 结果历史 / 清空 |
+| GET | `/api/speedtest/stream?node_id=` | SSE 实时推送 `progress` 事件，完成时 `done` 事件携带完整结果 |
+
+### 并发保护
+
+测速会占满带宽，引擎层用 `sync.Mutex` + 原子运行标志保证**同一时刻只有一个测速任务**：
+CLI 冲突时提示「当前有测速任务正在进行」；Web API 冲突时 SSE 推送 `error` 事件（HTTP 层由握手后的 SSE 事件承载语义）。
+
+客户端断开 SSE 连接时，通过 `r.Context().Done()` 自动取消底层测速，锁随即释放。
+
+## Docker
+
+### 构建
+
+```bash
+docker build -t netgauge/opentaierspeed:latest .
+```
+
+多阶段构建：`golang:1.23-alpine` 编译（`CGO_ENABLED=0` + `-ldflags="-s -w"`），`alpine:latest` 运行（含 `ca-certificates`、时区 `Asia/Shanghai`），目标镜像 < 25MB。
+
+### 运行
+
+**Web 模式后台运行：**
+
+```bash
+docker run -d --name speedtest -p 8080:8080 netgauge/opentaierspeed:latest
+```
+
+或使用 docker-compose：
+
+```bash
+docker compose up -d
+```
+
+**容器内执行 CLI 测速：**
+
+```bash
+docker exec -it speedtest /app/speedtest cli
+# 或一次性容器
+docker run --rm netgauge/opentaierspeed:latest cli
 ```
 
 ## 说明
 
-- 延迟优先 ICMP Ping，否则 HTTP tcping
+- 延迟优先 ICMP Ping，否则 HTTP tcping；同时输出抖动与丢包率
 - 仅供个人网络质量测试

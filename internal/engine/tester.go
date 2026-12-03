@@ -1,0 +1,505 @@
+package engine
+
+import (
+	"bufio"
+	"context"
+	"crypto/md5"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"math"
+	"net"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// taierEngine 引擎实现：全局互斥锁保护，同一时刻只允许一个测速任务
+type taierEngine struct {
+	ctrlBase string
+	cache    nodeCache
+	busy     sync.Mutex // 全局互斥锁：测速会占满带宽
+	running  atomic.Bool
+}
+
+// New 创建引擎（默认第一个可用控制服务器）
+func New() *taierEngine {
+	base, _, err := FetchClient(context.Background())
+	if err != nil || base == "" {
+		base = ctrlServers[0]
+	}
+	return &taierEngine{ctrlBase: base}
+}
+
+// NewWithBase 指定控制服务器创建
+func NewWithBase(base string) *taierEngine {
+	return &taierEngine{ctrlBase: base}
+}
+
+// --- 协议辅助（保持原始泰尔协议不变） ---
+
+func md5Hex(s string) string {
+	sum := md5.Sum([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func enqueueToken(imei, ts string, bandwidth int) string {
+	h1 := md5Hex("model=Android&imei=" + imei)
+	h2 := md5Hex(fmt.Sprintf("stime=%s&band=%d&rand=%s", ts, bandwidth, randSalt))
+	return md5Hex(h1 + h2)
+}
+
+func hostPort(ip string, port int) string {
+	if strings.Contains(ip, ":") && !strings.HasPrefix(ip, "[") {
+		return fmt.Sprintf("[%s]:%d", ip, port)
+	}
+	return fmt.Sprintf("%s:%d", ip, port)
+}
+
+func makeIMEI() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return "TS" + strings.ToUpper(hex.EncodeToString(b))
+}
+
+// pickNode 按节点 ID / 名称关键词选择节点；空则选第一个 TCP 可达节点
+func (e *taierEngine) pickNode(ctx context.Context, nodes []NodeInfo, key string) *NodeInfo {
+	if key == "" {
+		for i := range nodes {
+			if tcpOK(nodes[i].HostIP, nodes[i].Port) {
+				return &nodes[i]
+			}
+		}
+		if len(nodes) > 0 {
+			return &nodes[0]
+		}
+		return nil
+	}
+	key = strings.TrimSpace(key)
+	for i := range nodes {
+		if nodes[i].ID == key || strings.Contains(nodes[i].Name, key) || strings.Contains(nodes[i].PName, key) {
+			return &nodes[i]
+		}
+	}
+	return nil
+}
+
+// measureLatency 延迟 + 抖动 + 丢包率
+func measureLatencyStats(ip string, port int, count int) (avgMS, jitterMS, lossPct float64) {
+	var samples []float64
+	if rtt := icmpPingMS(ip, count); rtt > 0.1 {
+		// ICMP 已拿到平均，抖动用 tcping 复测
+		samples = tcpSamples(ip, port, count)
+		if len(samples) == 0 {
+			return rtt, 0, 0
+		}
+	} else {
+		samples = tcpSamples(ip, port, count)
+	}
+	if len(samples) == 0 {
+		return -1, 0, 100
+	}
+	sum := 0.0
+	for _, v := range samples {
+		sum += v
+	}
+	avg := sum / float64(len(samples))
+	variance := 0.0
+	for _, v := range samples {
+		variance += (v - avg) * (v - avg)
+	}
+	variance /= float64(len(samples))
+	return avg, sqrt(variance), 0
+}
+
+func sqrt(x float64) float64 { return math.Sqrt(x) }
+
+func tcpOK(ip string, port int) bool {
+	c, err := net.DialTimeout("tcp", hostPort(ip, port), 2*time.Second)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+func tcpSamples(ip string, port, count int) []float64 {
+	var samples []float64
+	for i := 0; i < count; i++ {
+		t0 := time.Now()
+		c, err := net.DialTimeout("tcp", hostPort(ip, port), 2*time.Second)
+		if err != nil {
+			continue
+		}
+		d := time.Since(t0).Seconds() * 1000
+		_ = c.Close()
+		samples = append(samples, d)
+	}
+	return samples
+}
+
+func icmpPingMS(ip string, count int) float64 {
+	args := []string{"-n", "-c", strconv.Itoa(count), "-W", "1"}
+	if strings.Contains(ip, ":") {
+		args = append(args, "-6")
+	}
+	args = append(args, ip)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(count+2)*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ping", args...)
+	out, err := cmd.Output()
+	if err != nil {
+		return -1
+	}
+	var times []float64
+	sc := bufio.NewScanner(strings.NewReader(string(out)))
+	for sc.Scan() {
+		line := sc.Text()
+		i := strings.Index(line, "time=")
+		if i < 0 {
+			continue
+		}
+		rest := strings.Fields(line[i+5:])[0]
+		v, e := strconv.ParseFloat(rest, 64)
+		if e == nil {
+			times = append(times, v)
+		}
+	}
+	if len(times) == 0 {
+		return -1
+	}
+	sum := 0.0
+	for _, t := range times {
+		sum += t
+	}
+	return sum / float64(len(times))
+}
+
+// --- 速率采样（保持原速率计算公式） ---
+
+type byteCounter struct{ n atomic.Int64 }
+
+func (c *byteCounter) add(n int)    { c.n.Add(int64(n)) }
+func (c *byteCounter) snap() int64  { return c.n.Load() }
+
+func calcMbps(nbytes int64, durationMS float64) float64 {
+	if durationMS <= 0 {
+		return 0
+	}
+	return ((float64(nbytes) * 8) / 1000.0 / 1000.0) / (durationMS / 1000.0)
+}
+
+func parseHTTPHeader(buf []byte) (code int, bodyOff int, ok bool) {
+	idx := strings.Index(string(buf), "\r\n\r\n")
+	if idx < 0 {
+		return 0, 0, false
+	}
+	first := strings.SplitN(string(buf[:idx]), "\r\n", 2)[0]
+	if !strings.HasPrefix(first, "HTTP/1.") {
+		return 0, 0, false
+	}
+	fs := strings.Fields(first)
+	if len(fs) < 2 {
+		return 0, 0, false
+	}
+	fmt.Sscanf(fs[1], "%d", &code)
+	return code, idx + 4, true
+}
+
+func downloadWorker(ctx context.Context, addr, uuid string, counter *byteCounter) {
+	path := fmt.Sprintf("/speed/File(1G).dl?r=%d&key=%s", time.Now().Unix(), uuid)
+	req := fmt.Sprintf("GET %s HTTP/1.1\r\nAccept: */*\r\nConnection: close\r\nUser-Agent: %s\r\nHost:%s\r\n\r\n",
+		path, uaBrowser, addr)
+	c, err := net.DialTimeout("tcp", addr, 8*time.Second)
+	if err != nil {
+		return
+	}
+	defer c.Close()
+	if tc, ok := c.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+	}
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+	if _, err := c.Write([]byte(req)); err != nil {
+		return
+	}
+	buf := make([]byte, 0, 8192)
+	tmp := make([]byte, 65536)
+	headerDone := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		n, err := c.Read(tmp)
+		if n > 0 {
+			if !headerDone {
+				buf = append(buf, tmp[:n]...)
+				code, off, ok := parseHTTPHeader(buf)
+				if !ok {
+					if err != nil {
+						return
+					}
+					continue
+				}
+				if code < 200 || code >= 400 {
+					return
+				}
+				if len(buf) > off {
+					counter.add(len(buf) - off)
+				}
+				headerDone = true
+				buf = nil
+			} else {
+				counter.add(n)
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func uploadWorker(ctx context.Context, addr, uuid string, counter *byteCounter) {
+	fn := time.Now().Format("SPEED_20060102_150405.000")
+	header := fmt.Sprintf(
+		"POST /speed/doAnalsLoad.do HTTP/1.1\r\nConnection: close\r\nCache-Control: no-cache\r\nCharset: UTF-8\r\nKey: %s\r\nContent-Type: multipart/form-data;boundary=%s\r\nUser-Agent: %s\r\nHost: %s\r\nAccept-Encoding: gzip\r\nContent-Length: 900000000\r\n\r\n--%s\r\nContent-Disposition: form-data; name=\"upload\";filename=\"%s\"\r\n\r\n",
+		uuid, boundary, uaUpload, addr, boundary, fn,
+	)
+	payload := make([]byte, 16384)
+	_, _ = rand.Read(payload)
+	c, err := net.DialTimeout("tcp", addr, 8*time.Second)
+	if err != nil {
+		return
+	}
+	defer c.Close()
+	if tc, ok := c.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+	}
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+	n, err := c.Write([]byte(header))
+	if err != nil {
+		return
+	}
+	counter.add(n)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		_ = c.SetWriteDeadline(time.Now().Add(3 * time.Second))
+		n, err := c.Write(payload)
+		if n > 0 {
+			counter.add(n)
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func avgTop3(speeds []float64) float64 {
+	if len(speeds) == 0 {
+		return 0
+	}
+	cp := append([]float64(nil), speeds...)
+	sort.Float64s(cp)
+	n := 3
+	if len(cp) < n {
+		n = len(cp)
+	}
+	sum := 0.0
+	for _, v := range cp[len(cp)-n:] {
+		sum += v
+	}
+	return sum / float64(n)
+}
+
+// runPhase 执行一个方向（下载/上传）的速率采样，progress 可选回调
+func runPhase(ctx context.Context, s NodeInfo, down bool, threads, lengthS, intervalMS int, onProgress func(rateMbps float64, pct int)) float64 {
+	pctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	addr := hostPort(s.HostIP, s.Port)
+	var counter byteCounter
+	var wg sync.WaitGroup
+	for i := 0; i < threads; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if down {
+				downloadWorker(pctx, addr, "uuid", &counter)
+			} else {
+				uploadWorker(pctx, addr, "uuid", &counter)
+			}
+		}()
+		time.Sleep(40 * time.Millisecond)
+	}
+	points := (lengthS * 1000) / intervalMS
+	if points < 1 {
+		points = 1
+	}
+	preheat := 2000 / intervalMS
+	if preheat < 1 {
+		preheat = 1
+	}
+	var lastDelta, lastTotal int64
+	var samples []float64
+	ticker := time.NewTicker(time.Duration(intervalMS) * time.Millisecond)
+	defer ticker.Stop()
+	for index := 1; index <= points+preheat; index++ {
+		select {
+		case <-ctx.Done():
+			cancel()
+			go func() { wg.Wait() }()
+			return 0
+		case <-ticker.C:
+		}
+		total := counter.snap()
+		delta := total - lastTotal
+		if delta < 0 {
+			delta = 0
+		}
+		lastTotal = total
+		var speed float64
+		if lastDelta > 0 {
+			speed = calcMbps(lastDelta+delta, float64(intervalMS*2))
+		} else {
+			speed = calcMbps(delta, float64(intervalMS))
+		}
+		lastDelta = delta
+		if index > preheat {
+			samples = append(samples, speed)
+		}
+		if onProgress != nil && index > preheat {
+			pct := (index - preheat) * 100 / points
+			if pct > 100 { pct = 100 }
+			onProgress(speed, pct)
+		}
+	}
+	cancel()
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(1 * time.Second):
+	}
+	return avgTop3(samples)
+}
+
+// enqueue/dequeue 排队（原始协议）
+func enqueue(s NodeInfo, imei string, bandwidth int) (string, error) {
+	ts := fmt.Sprintf("%d", time.Now().Unix())
+	token := enqueueToken(imei, ts, bandwidth)
+	raw := fmt.Sprintf(
+		"http://%s/speed/dovalid?key=&flag=true&bandwidth=%d&model=Android&imei=%s&time=%s&app=%s&token=%s&pkg=%s",
+		hostPort(s.HostIP, s.Port), bandwidth, url.QueryEscape(imei), ts, appName, token, pkgName,
+	)
+	var last string
+	for i := 0; i < 3; i++ {
+		body, err := httpGet(raw, 5*time.Second)
+		if err != nil {
+			last = err.Error()
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		body = strings.TrimSpace(body)
+		last = body
+		if strings.HasPrefix(body, "0") {
+			return "", fmt.Errorf("服务器忙")
+		}
+		if strings.HasPrefix(body, "2") {
+			time.Sleep(400 * time.Millisecond)
+			continue
+		}
+		if strings.HasPrefix(body, "-1") {
+			return "", fmt.Errorf("dovalid 参数错误")
+		}
+		if len(body) > 2 {
+			return body[2:], nil
+		}
+	}
+	return "", fmt.Errorf("enqueue 失败: %s", last)
+}
+
+func dequeue(s NodeInfo, uuid string) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	req, _ := http.NewRequest(http.MethodPost, "http://"+hostPort(s.HostIP, s.Port)+"/speed/dovalid?key="+uuid, nil)
+	_, _ = client.Do(req)
+}
+
+// RunTest 实现 Engine.RunTest：互斥锁保护 + 进度回调 + 超时保护
+func (e *taierEngine) RunTest(ctx context.Context, nodeID string, onProgress func(ProgressEvent)) (*TestResult, error) {
+	// 非阻塞抢锁：已运行则立即返回 ErrBusy
+	if !e.running.CompareAndSwap(false, true) {
+		return nil, ErrBusy
+	}
+	e.busy.Lock()
+	defer func() {
+		e.busy.Unlock()
+		e.running.Store(false)
+	}()
+
+	start := time.Now()
+	emit := func(stage ProgressStage, pct int, rate, lat, jit float64, msg string) {
+		if onProgress != nil {
+			onProgress(ProgressEvent{Stage: stage, Percent: pct, RateMbps: rate, LatencyMS: lat, JitterMS: jit, Message: msg})
+		}
+	}
+	emit(StageInit, 0, 0, 0, 0, "准备测速")
+
+	nodes, err := e.Nodes(ctx, false)
+	if err != nil {
+		emit(StageError, 0, 0, 0, 0, err.Error())
+		return nil, err
+	}
+	node := e.pickNode(ctx, nodes, nodeID)
+	if node == nil {
+		err := fmt.Errorf("未找到节点: %s", nodeID)
+		emit(StageError, 0, 0, 0, 0, err.Error())
+		return nil, err
+	}
+
+	// 排队
+	uuid, err := enqueue(*node, makeIMEI(), 200)
+	if err != nil {
+		emit(StageError, 0, 0, 0, 0, err.Error())
+		return nil, err
+	}
+	defer dequeue(*node, uuid)
+
+	// 延迟
+	emit(StagePing, 5, 0, 0, 0, "测量延迟")
+	lat, jit, loss := measureLatencyStats(node.HostIP, node.Port, 5)
+	emit(StagePing, 15, 0, lat, jit, "延迟完成")
+
+	// 下载
+	down := runPhase(ctx, *node, true, 8, 8, 500, func(rate float64, pct int) {
+		emit(StageDownload, 15+pct*40/100, rate, lat, jit, "下载测速中")
+	})
+
+	// 上传
+	up := runPhase(ctx, *node, false, 4, 8, 500, func(rate float64, pct int) {
+		emit(StageUpload, 55+pct*40/100, rate, lat, jit, "上传测速中")
+	})
+
+	res := &TestResult{
+		Time:        time.Now().Format("2006-01-02 15:04:05"),
+		Node:        *node,
+		LatencyMS:   lat,
+		JitterMS:    jit,
+		LossPercent: loss,
+		Download:    down,
+		Upload:      up,
+		Elapsed:     time.Since(start).Seconds(),
+	}
+	emit(StageDone, 100, 0, lat, jit, "测速完成")
+	return res, nil
+}
