@@ -138,6 +138,17 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// 网络：families=4 / 6 / 4,6（双栈时按顺序两轮）
+	var families []string
+	for _, f := range strings.Split(r.URL.Query().Get("families"), ",") {
+		f = strings.TrimSpace(f)
+		if f == "4" || f == "6" {
+			families = append(families, f)
+		}
+	}
+	if len(families) == 0 {
+		families = []string{"4"}
+	}
 	// 每轮测速开始时清空上一轮结果（不保存历史）
 	s.history.Clear()
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -171,23 +182,34 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			// 客户端断开引起的响应写入 panic 兜底，避免整个进程崩溃
 			_ = recover()
 		}()
-		res, err := s.Eng.RunTest(r.Context(), nodeIDs,
-			func(ev engine.ProgressEvent) {
-				send("progress", ev)
-			},
-			func(nodeRes engine.TestResult) {
-				// 单节点完成即时推送，前端可实时追加表格行
-				s.history.Append(nodeRes)
-				send("node_result", nodeRes)
-			})
-		if err != nil {
-			if errors.Is(err, engine.ErrBusy) {
+		var all []engine.TestResult
+		var runErr error
+		for _, fam := range families {
+			ipv6 := fam == "6"
+			res, err := s.Eng.RunTestFamily(r.Context(), nodeIDs, ipv6,
+				func(ev engine.ProgressEvent) {
+					ev.Family = fam
+					send("progress", ev)
+				},
+				func(nodeRes engine.TestResult) {
+					nodeRes.Family = famFamily(ipv6)
+					s.history.Append(nodeRes)
+					send("node_result", nodeRes)
+				})
+			if err != nil && !errors.Is(err, engine.ErrBusy) {
+				runErr = err
+				break
+			}
+			all = append(all, res...)
+		}
+		if runErr != nil {
+			if errors.Is(runErr, engine.ErrBusy) {
 				send("error", map[string]string{"error": "当前有测速任务正在进行"})
 			} else {
-				send("error", map[string]string{"error": err.Error()})
+				send("error", map[string]string{"error": runErr.Error()})
 			}
 		} else {
-			send("done", map[string]any{"results": res})
+			send("done", map[string]any{"results": all})
 		}
 		close(done)
 	}()
@@ -231,6 +253,13 @@ func Run(host string, port int) error {
 		defer cancel()
 		return httpSrv.Shutdown(ctx)
 	}
+}
+
+func famFamily(ipv6 bool) string {
+	if ipv6 {
+		return "IPv6"
+	}
+	return "IPv4"
 }
 
 // staticSub 返回以 static 为根的子 FS

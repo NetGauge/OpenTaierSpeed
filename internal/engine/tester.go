@@ -492,10 +492,14 @@ func (e *taierEngine) RunTestSingle(ctx context.Context, node *NodeInfo, onProgr
 	return res, nil
 }
 
-// RunTest 对一个或多个节点**顺序轮流**测速（严格禁止并发）。
-// nodeIDs 为空时自动选择一个最优节点。onProgress 的 Message 中带节点名。
-// 全部完成后 onProgress 收到 StageDone；每个节点完成时回调 onNodeResult。
+// RunTest 实现 Engine.RunTest：默认 IPv4
 func (e *taierEngine) RunTest(ctx context.Context, nodeIDs []string, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error) {
+	return e.RunTestFamily(ctx, nodeIDs, false, onProgress, onNodeResult)
+}
+
+// RunTestFamily 对一个或多个节点**顺序轮流**测速（严格禁止并发），指定 IP 族。
+// nodeIDs 为空时自动选择一个最优节点。
+func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 bool, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error) {
 	// 非阻塞抢锁：已运行则立即返回 ErrBusy
 	if !e.running.CompareAndSwap(false, true) {
 		return nil, ErrBusy
@@ -513,10 +517,14 @@ func (e *taierEngine) RunTest(ctx context.Context, nodeIDs []string, onProgress 
 	}
 	emit(StageInit, 0, 0, 0, 0, "准备测速")
 
-	nodes, err := e.Nodes(ctx, false, false)
+	nodes, err := e.Nodes(ctx, false, ipv6)
 	if err != nil {
 		emit(StageError, 0, 0, 0, 0, err.Error())
 		return nil, err
+	}
+	family := "IPv4"
+	if ipv6 {
+		family = "IPv6"
 	}
 
 	// 解析待测节点列表（顺序保持用户选择）
@@ -557,12 +565,14 @@ func (e *taierEngine) RunTest(ctx context.Context, nodeIDs []string, onProgress 
 		res, err := e.RunTestSingle(ctx, node, func(ev ProgressEvent) {
 			// 单节点内部进度映射到总体进度区间
 			ev.Percent = base + ev.Percent*(100/total)/100
+			ev.Family = family
 			emit(ev.Stage, ev.Percent, ev.RateMbps, ev.LatencyMS, ev.JitterMS, fmt.Sprintf("[%d/%d] %s", i+1, total, ev.Message))
 		})
 		if err != nil {
 			// 单节点失败继续下一个
 			continue
 		}
+		res.Family = family
 		results = append(results, *res)
 		if onNodeResult != nil {
 			onNodeResult(*res)

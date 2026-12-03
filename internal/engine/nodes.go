@@ -145,15 +145,24 @@ func fetchNodes(ctx context.Context, base, ip, province, city, oper string, ipv6
 		if hostip == "" || port == 0 {
 			continue
 		}
+		pname := fmt.Sprint(item["pname"])
+		ncity := fmt.Sprint(item["city"])
+		// 真实归属在节点自身字段 pname/city；查询参数只是过滤条件
+		if pname == "" || pname == "<nil>" {
+			pname = province
+		}
+		if ncity == "" || ncity == "<nil>" {
+			ncity = city
+		}
 		out = append(out, NodeInfo{
 			ID:       hostid,
 			Name:     hostname,
 			ISP:      oper,
-			Province: province,
-			City:     city,
+			Province: pname,
+			City:     ncity,
 			HostIP:   hostip,
 			Port:     port,
-			PName:    fmt.Sprint(item["pname"]),
+			PName:    pname,
 		})
 	}
 	return out, nil

@@ -43,6 +43,7 @@ type ProgressEvent struct {
 	RateMbps   float64       `json:"rate_mbps"`   // 瞬时速率 Mbps
 	LatencyMS  float64       `json:"latency_ms"`  // 当前延迟 ms
 	JitterMS   float64       `json:"jitter_ms"`   // 抖动 ms
+	Family     string        `json:"family,omitempty"` // IPv4/IPv6
 	Message    string        `json:"message"`     // 提示信息
 }
 
@@ -53,6 +54,7 @@ type TestResult struct {
 	LatencyMS   float64  `json:"latency_ms"`    // 平均延迟 ms（ICMP 优先，不可用时取 TCP）
 	JitterMS    float64  `json:"jitter_ms"`     // 抖动 ms（同上）
 	LossPercent float64  `json:"loss_percent"`  // 丢包率 %（同上）
+	Family      string   `json:"family"`        // IPv4 / IPv6
 	ICMP        LatencyStat `json:"icmp"`       // ICMP Ping 独立结果
 	TCP         LatencyStat `json:"tcp"`        // TCP Ping（tcping）独立结果
 	Download    float64  `json:"download_mbps"` // 下载速率 Mbps
@@ -90,4 +92,6 @@ type Engine interface {
 	// RunTest 对一个或多个节点**顺序轮流**测速（严格禁止并发）。
 	// nodeIDs 为空时自动选择最优节点；onNodeResult 每个节点完成时回调。
 	RunTest(ctx context.Context, nodeIDs []string, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error)
+	// RunTestFamily 同 RunTest，但指定 IP 族（ipv6=true 时使用 IPv6 节点列表）
+	RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 bool, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error)
 }
