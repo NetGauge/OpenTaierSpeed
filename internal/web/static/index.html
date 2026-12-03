@@ -18,10 +18,12 @@
   .form-check-input:checked{background-color:var(--accent);border-color:var(--accent)}
   .form-check-input:focus{border-color:var(--accent);box-shadow:0 0 0 .2rem rgba(111,209,176,.25)}
   .form-label,.sub{color:var(--muted)}
-  .chip{display:inline-flex;align-items:center;gap:.35rem;background:var(--card2);border:1px solid var(--line);
-        border-radius:999px;padding:.15rem .6rem;margin:0 .35rem .35rem 0;font-size:.85rem;color:var(--txt);cursor:pointer;user-select:none}
+  .chip{display:inline-flex;align-items:center;gap:.3rem;background:var(--card2);border:1px solid var(--line);
+        border-radius:999px;padding:.1rem .55rem;margin:0 .3rem .3rem 0;font-size:.82rem;color:var(--txt);cursor:pointer;user-select:none}
   .chip input{margin:0}
   .chip.on{background:var(--accent-dim);border-color:var(--accent);color:#d6fff3}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:2px}
+  .dot.t{background:#5b8def}.dot.u{background:#e0a458}.dot.m{background:#5bc98d}
   .region-title{color:var(--accent);font-size:.78rem;letter-spacing:.05em;font-weight:700;margin:.45rem 0 .3rem}
   .table{--bs-table-bg:transparent;--bs-table-color:var(--txt);--bs-table-border-color:var(--line);
          --bs-table-striped-color:var(--txt);--bs-table-striped-bg:rgba(255,255,255,.025);
@@ -73,14 +75,16 @@
           </div>
           <div>
             <div class="d-flex justify-content-between align-items-center mb-1">
-              <span class="form-label small mb-0">城市（按地区分组，可多选）</span>
+              <span class="form-label small mb-0">城市（按地区分组，按知名度排序，可多选）</span>
               <span class="small">
+                <span class="text-muted2 me-2" id="cityStat">—</span>
                 <a href="#" class="text-decoration-none me-2" id="selAllProv" style="color:#6fd1b0">全选</a>
                 <a href="#" class="text-decoration-none" id="clearSelBtn" style="color:#a3a6b6">清空</a>
               </span>
             </div>
+            <div id="regionNav" class="d-flex flex-wrap gap-1 mb-1"></div>
             <div id="regionGroup" class="border rounded p-2"
-                 style="max-height:380px;overflow-y:auto;background:#161821;border-color:#2f3242!important">
+                 style="max-height:520px;overflow-y:auto;background:#161821;border-color:#2f3242!important">
               <div class="sub small p-2">加载中…</div>
             </div>
           </div>
@@ -158,6 +162,33 @@ const REGIONS = {
 const PROV2REGION = {};
 for (const [reg, provs] of Object.entries(REGIONS)) provs.forEach(p => PROV2REGION[p] = reg);
 
+// 城市知名度排序（越靠前越知名），未列出的城市按节点数、名称排序
+const CITY_RANK_LIST = [
+  '北京','上海','广州','深圳','成都','杭州','重庆','武汉','西安','南京',
+  '天津','苏州','长沙','郑州','东莞','青岛','沈阳','宁波','昆明','合肥',
+  '佛山','福州','哈尔滨','济南','厦门','大连','无锡','南宁','石家庄','长春',
+  '泉州','南昌','贵阳','太原','烟台','嘉兴','南通','金华','珠海','惠州',
+  '徐州','海口','乌鲁木齐','兰州','中山','保定','临沂','潍坊','洛阳','唐山',
+  '呼和浩特','银川','西宁','拉萨','三亚','桂林','柳州','绵阳','宜昌','襄阳',
+  '株洲','岳阳','开封','新乡','常州','扬州','盐城','泰州','镇江','绍兴',
+  '台州','温州','湖州','芜湖','蚌埠','九江','赣州','淄博','济宁','泰安',
+  '威海','邯郸','沧州','廊坊','秦皇岛','大同','临汾','运城','包头','鄂尔多斯',
+  '赤峰','大庆','齐齐哈尔','吉林','鞍山','抚顺','锦州','丹东','湛江','茂名',
+  '揭阳','汕头','江门','肇庆','清远','韶关','梅州','北海','玉林','遵义',
+  '六盘水','曲靖','大理','丽江','西双版纳','德阳','南充','泸州','乐山','宜宾'
+];
+const CITY_RANK = {};
+CITY_RANK_LIST.forEach((c, i) => CITY_RANK[c] = i);
+
+// 自治州/盟/地区 名称精简：红河哈尼族彝族自治州 -> 红河
+function shortCity(name) {
+  if (!name) return '';
+  let s = String(name);
+  s = s.replace(/([^省市区县]{1,5}族)+自治州$/, '');
+  s = s.replace(/自治州$|自治县$|地区$|盟$|市$/,'');
+  return s || String(name);
+}
+
 let NODES = { ipv4: [], ipv6: [] };
 let LOADING = false;
 let es = null;
@@ -219,95 +250,162 @@ function currentFamily() {
   return '4';
 }
 
-/* ---------- 城市按地区渲染 ---------- */
+/* ---------- 城市按地区渲染（城市为选择单位，按知名度排序） ---------- */
 function renderRegions() {
   const fam = currentFamily();
-  const list = fam === '6' ? NODES.ipv6 : NODES.ipv4;
+  const all = fam === '6' ? NODES.ipv6 : NODES.ipv4;
+  const isps = selectedISPs();
+  // 运营商筛选先生效：城市只展示当前运营商下存在的节点
+  const list = all.filter(n => !isps.length || isps.includes(n.isp));
   const wrap = $('regionGroup');
+  const prevSel = {};
+  $$('.city-check').forEach(cb => prevSel[cb.value] = cb.checked);
   wrap.innerHTML = '';
   if (!list.length) {
     wrap.innerHTML = `<div class="sub small p-2">${fam === '6' ? '暂无 IPv6 节点' : (LOADING ? '加载中…' : '暂无节点')}</div>`;
     return;
   }
-  const byProv = {};
-  list.forEach(n => { (byProv[n.province] = byProv[n.province] || []).push(n); });
-  const regions = {};
-  for (const [prov, ns] of Object.entries(byProv)) {
-    const reg = PROV2REGION[prov] || '其他';
-    (regions[reg] = regions[reg] || {})[prov] = ns;
+
+  // 按 省|市 聚合
+  const cityMap = new Map(); // key -> {prov, city, isps:Set, count}
+  for (const n of list) {
+    const city = n.city || n.province;
+    const key = n.province + '|' + city;
+    let e = cityMap.get(key);
+    if (!e) { e = { prov: n.province, city, isps: new Set(), count: 0 }; cityMap.set(key, e); }
+    e.isps.add(n.isp);
+    e.count++;
   }
+
+  // 按地区分组
+  const regions = {};
+  for (const e of cityMap.values()) {
+    const reg = PROV2REGION[e.prov] || '其他';
+    (regions[reg] = regions[reg] || []).push(e);
+  }
+
   const order = Object.keys(REGIONS).concat('其他');
+  let totalCities = 0;
   for (const reg of order) {
-    if (!regions[reg]) continue;
+    const arr = regions[reg];
+    if (!arr) continue;
+    arr.sort((a, b) => {
+      const ra = CITY_RANK[shortCity(a.city)] ?? 9999;
+      const rb = CITY_RANK[shortCity(b.city)] ?? 9999;
+      if (ra !== rb) return ra - rb;
+      if (a.count !== b.count) return b.count - a.count;
+      return shortCity(a.city).localeCompare(shortCity(b.city), 'zh');
+    });
+    totalCities += arr.length;
+
     const box = document.createElement('div');
+    box.id = 'region-' + ['华北','东北','华东','华中','华南','西南','西北'].indexOf(reg);
     const title = document.createElement('div');
-    title.className = 'region-title';
-    title.style.cursor = 'pointer';
-    title.title = '点击整组选择/取消';
-    const provsInReg = Object.keys(regions[reg]);
-    title.innerHTML = `${reg} <span class="text-muted2" style="font-weight:400">（${provsInReg.length} 省，点此整组选/取消）</span>`;
-    title.onclick = () => {
-      const boxes = provsInReg.map(p => document.querySelector(`.prov-check[value="${p}"]`)).filter(Boolean);
-      const allOn = boxes.every(b => b.checked);
+    title.className = 'region-title d-flex align-items-center';
+    title.innerHTML = `<span class="caret me-1">▾</span><span>${reg}</span>` +
+      `<span class="text-muted2 ms-1" style="font-weight:400;font-size:.72rem">${arr.length} 城市</span>` +
+      `<a href="#" class="ms-2 text-decoration-none" style="font-size:.72rem;font-weight:400;color:#6fd1b0">整组选/取消</a>`;
+    box.appendChild(title);
+
+    const row = document.createElement('div');
+    row.className = 'd-flex flex-wrap';
+    title.querySelector('a').onclick = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const boxes = arr.map(e => document.querySelector(`.city-check[data-key="${cssEsc(e.prov + '|' + e.city)}"]`)).filter(Boolean);
+      const allOn = boxes.length > 0 && boxes.every(b => b.checked);
       boxes.forEach(b => {
         b.checked = !allOn;
         b.closest('.chip').classList.toggle('on', b.checked);
-        wrap.dataset['sel_' + b.value] = b.checked ? '1' : '0';
       });
       updateCount();
     };
-    box.appendChild(title);
-    const row = document.createElement('div');
-    for (const prov of Object.keys(regions[reg]).sort((a, b) => a.localeCompare(b, 'zh'))) {
-      const cnt = regions[reg][prov].length;
+    title.onclick = () => {
+      const hidden = row.classList.toggle('d-none');
+      title.querySelector('.caret').textContent = hidden ? '▸' : '▾';
+    };
+    for (const e of arr) {
+      const key = e.prov + '|' + e.city;
       const label = document.createElement('label');
-      label.className = 'chip';
-      const prev = wrap.dataset['sel_' + prov] === '1';
-      label.innerHTML = `<input class="form-check-input prov-check" type="checkbox" value="${prov}"${prev ? ' checked' : ''}>${prov} <span class="text-muted2">${cnt}</span>`;
-      if (prev) label.classList.add('on');
+      label.className = 'chip' + (prevSel[key] ? ' on' : '');
+      label.title = `${e.prov} · ${shortCity(e.city)}：${[...e.isps].join('/')} 共 ${e.count} 个节点`;
+      const dots = ['电信', '联通', '移动'].map(i =>
+        e.isps.has(i) ? `<span class="dot ${i === '电信' ? 't' : i === '联通' ? 'u' : 'm'}"></span>` : '').join('');
+      label.innerHTML = `<input class="form-check-input city-check" type="checkbox" value="${key}" data-key="${key}"${prevSel[key] ? ' checked' : ''}>` +
+        `${shortCity(e.city)}<span style="margin-left:3px">${dots}</span>` +
+        `<span class="text-muted2" style="font-size:.75rem">${e.count}</span>`;
       row.appendChild(label);
     }
     box.appendChild(row);
     wrap.appendChild(box);
   }
-  $$('.prov-check').forEach(cb => {
+  $('cityStat').textContent = `共 ${totalCities} 个城市`;
+
+  // 地区快速跳转
+  const nav = $('regionNav');
+  nav.innerHTML = '';
+  order.filter(r => regions[r]).forEach(reg => {
+    const a = document.createElement('a');
+    a.href = '#';
+    a.className = 'badge text-decoration-none';
+    a.style.cssText = 'background:#21232e;border:1px solid #2f3242;color:#a3a6b6;font-weight:500;padding:.3rem .55rem';
+    a.textContent = reg + ' ' + regions[reg].length;
+    a.onclick = (ev) => {
+      ev.preventDefault();
+      const idx = ['华北','东北','华东','华中','华南','西南','西北'].indexOf(reg);
+      const el = document.getElementById('region-' + idx);
+      if (!el) return;
+      const row = el.querySelector('.d-flex.flex-wrap');
+      if (row && row.classList.contains('d-none')) {
+        row.classList.remove('d-none');
+        const c = el.querySelector('.caret');
+        if (c) c.textContent = '▾';
+      }
+      el.scrollIntoView({ block: 'start' });
+    };
+    nav.appendChild(a);
+  });
+  $$('.city-check').forEach(cb => {
     cb.addEventListener('change', () => {
       cb.closest('.chip').classList.toggle('on', cb.checked);
-      wrap.dataset['sel_' + cb.value] = cb.checked ? '1' : '0';
       updateCount();
     });
   });
 }
 
+function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
+
 /* ---------- 选择解析 ---------- */
 function selectedISPs() {
   return $$('#ispGroup input:checked').map(i => i.value);
 }
-function selectedProvs() {
-  return new Set($$('.prov-check:checked').map(i => i.value));
+function selectedCities() {
+  return new Set($$('.city-check:checked').map(cb => cb.dataset.key));
 }
 function resolveSelectedIDs() {
   const fam = currentFamily();
   const list = fam === '6' ? NODES.ipv6 : NODES.ipv4;
   const isps = selectedISPs();
-  const provs = selectedProvs();
+  const keys = selectedCities();
   const out = [];
-  if (provs.size === 0) return out; // 未选城市：不返回任何节点
+  if (keys.size === 0) return out; // 未选择城市：不返回节点
   for (const n of list) {
     if (isps.length && !isps.includes(n.isp)) continue;
-    if (!provs.has(n.province)) continue;
+    const key = n.province + '|' + (n.city || n.province);
+    if (!keys.has(key)) continue;
     out.push(n.id);
   }
   return out;
 }
 function updateCount() {
   const ids = resolveSelectedIDs();
-  const provs = selectedProvs();
+  const cities = selectedCities();
   $('selCount').textContent = ids.length;
-  if (provs.size === 0) {
+  if (cities.size === 0) {
     $('selDetail').textContent = '未选择城市（请勾选或点“北上广三网”）';
   } else {
-    $('selDetail').textContent = `省份 ${provs.size} 个 · 运营商 ${selectedISPs().length} 个`;
+    const famCnt = $$('#famGroup input:checked').length || 1;
+    $('selDetail').textContent = `${cities.size} 个城市 · 预计 ${Math.ceil(ids.length * famCnt * 25 / 60)} 分钟`;
   }
 }
 
@@ -354,7 +452,7 @@ function setRunning(on) {
 
 function start() {
   const ids = resolveSelectedIDs();
-  if (selectedProvs().size === 0) { showBanner('请先选择城市（可按地区整组选择，或点“北上广三网”）'); return; }
+  if (selectedCities().size === 0) { showBanner('请先选择城市（可按地区整组选择，或点“北上广三网”）'); return; }
   if (!ids.length) { showBanner('当前筛选条件下没有节点，请调整运营商/网络/城市'); return; }
   const fams = $$('#famGroup input:checked').map(i => i.value);
   if (!fams.length) { showBanner('请至少选择一种网络（IPv4/IPv6）'); return; }
@@ -399,29 +497,27 @@ $('stopBtn').onclick = () => {
 };
 $('refreshBtn').onclick = () => loadNodes(true);
 $('bsgBtn').onclick = () => {
-  $$('.prov-check').forEach(cb => {
-    const on = ['北京', '上海', '广东'].includes(cb.value);
+  $$('.city-check').forEach(cb => {
+    const city = shortCity(cb.value.split('|')[1] || '');
+    const on = ['北京', '上海', '广州'].includes(city);
     cb.checked = on;
     cb.closest('.chip').classList.toggle('on', on);
-    $('regionGroup').dataset['sel_' + cb.value] = on ? '1' : '0';
   });
   updateCount();
 };
 $('clearSelBtn').onclick = (e) => {
   e.preventDefault();
-  $$('.prov-check').forEach(cb => {
+  $$('.city-check').forEach(cb => {
     cb.checked = false;
     cb.closest('.chip').classList.remove('on');
-    $('regionGroup').dataset['sel_' + cb.value] = '0';
   });
   updateCount();
 };
 $('selAllProv').onclick = (e) => {
   e.preventDefault();
-  $$('.prov-check').forEach(cb => {
+  $$('.city-check').forEach(cb => {
     cb.checked = true;
     cb.closest('.chip').classList.add('on');
-    $('regionGroup').dataset['sel_' + cb.value] = '1';
   });
   updateCount();
 };
