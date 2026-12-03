@@ -1,7 +1,7 @@
 services:
   speedtest:
     build: .
-    image: netgauge/opentaierspeed:latest
+    image: ghcr.io/netgauge/opentaierspeed:latest
     container_name: speedtest
     restart: unless-stopped
     ports:

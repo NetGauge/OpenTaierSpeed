@@ -83,8 +83,15 @@ CLI 冲突时提示「当前有测速任务正在进行」；Web API 冲突时 S
 
 ### 构建
 
+镜像由 **GitHub Actions** 自动构建并发布到 GitHub Container Registry (ghcr.io)，无需手动构建：
+
+- 推送到 `main` 分支 → 构建并推送 `ghcr.io/netgauge/opentaierspeed:latest`
+- 推送标签（`v1.0.0` 等）→ 额外生成版本标签 `ghcr.io/netgauge/opentaierspeed:v1.0.0`
+
+本地手动构建（可选）：
+
 ```bash
-docker build -t netgauge/opentaierspeed:latest .
+docker build -t opentaierspeed:local .
 ```
 
 多阶段构建：`golang:1.23-alpine` 编译（`CGO_ENABLED=0` + `-ldflags="-s -w"`），`alpine:latest` 运行（含 `ca-certificates`、时区 `Asia/Shanghai`），目标镜像 < 25MB。
@@ -94,7 +101,7 @@ docker build -t netgauge/opentaierspeed:latest .
 **Web 模式后台运行：**
 
 ```bash
-docker run -d --name speedtest -p 8080:8080 netgauge/opentaierspeed:latest
+docker run -d --name speedtest -p 8080:8080 ghcr.io/netgauge/opentaierspeed:latest
 ```
 
 或使用 docker-compose：
@@ -108,7 +115,7 @@ docker compose up -d
 ```bash
 docker exec -it speedtest /app/speedtest cli
 # 或一次性容器
-docker run --rm netgauge/opentaierspeed:latest cli
+docker run --rm ghcr.io/netgauge/opentaierspeed:latest cli
 ```
 
 ## 说明
