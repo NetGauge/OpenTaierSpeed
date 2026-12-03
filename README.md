@@ -133,7 +133,39 @@ docker exec -it speedtest /app/speedtest cli
 docker run --rm ghcr.io/netgauge/opentaierspeed:latest cli
 ```
 
-> 注意：容器内 ICMP Ping 需要 `--cap-add=NET_RAW`（Alpine 镜像默认具备）；若宿主机禁用，CLI 会自动只用 TCPing 结果。
+### IPv6 测速（容器）
+
+Docker 默认 bridge 网络**不带 IPv6**，容器内只有 `::1`，此时页面会提示「本机无 IPv6 出口」并自动禁用 IPv6 选项。两种开启方式：
+
+**方式 A：host 网络（最简单，推荐）**
+
+```bash
+docker run -d --name speedtest --network host ghcr.io/netgauge/opentaierspeed:latest
+# 访问 http://<宿主机IP>:8080；改端口用 -e PORT=8008
+```
+
+> host 网络下 `-p` 映射失效，端口由 `PORT` 环境变量决定。
+
+**方式 B：保留端口映射 + 启用 IPv6 的桥接网络**
+
+```bash
+docker network create --ipv6 --subnet=fd00:172:30::/64 speednet
+docker run -d --name speedtest --network speednet -p 8008:8080 \
+  ghcr.io/netgauge/opentaierspeed:latest
+```
+
+Docker 会为该网段自动添加 `ip6tables MASQUERADE` 规则（NAT66），容器即可通过宿主机 IPv6 访问外网。
+
+**校验**
+
+```bash
+docker exec speedtest cat /proc/net/if_inet6    # 应看到非 ::1 的地址
+curl -s http://127.0.0.1:8008/api/health        # {"ipv6":true,...}
+```
+
+> 前提：宿主机本身要有 IPv6 上网能力（`ping6 2400:3200::1` 可通）；宿主机没有 IPv6 时任何容器配置都无效。
+
+> 注意：容器内 ICMP Ping 需要 `--cap-add=NET_RAW`（Alpine 镜像默认具备）；若宿主机禁用，会只显示 TCPing 结果，IPv6 侧对应字段显示 `-`。
 
 ## 说明
 

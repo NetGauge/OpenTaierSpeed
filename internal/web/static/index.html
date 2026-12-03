@@ -194,6 +194,22 @@ let LOADING = false;
 let es = null;
 let results = [];
 
+/* ---------- 运行环境探测 ---------- */
+async function checkHealth() {
+  try {
+    const d = await (await fetch('/api/health', { cache: 'no-store' })).json();
+    if (d && d.ipv6 === false) {
+      const chip = document.querySelector('#famGroup input[value="6"]').closest('.chip');
+      chip.style.opacity = '.45';
+      chip.style.cursor = 'not-allowed';
+      chip.title = '本机无 IPv6 出口（容器请用 --network host 或启用 IPv6 网络）';
+      const input = chip.querySelector('input');
+      input.disabled = true;
+      input.checked = false;
+    }
+  } catch (e) { /* 探测失败不影响使用 */ }
+}
+
 /* ---------- 节点加载（后台加载 + 轮询） ---------- */
 async function loadNodes(refresh) {
   if (LOADING) return;
@@ -547,6 +563,7 @@ $('copyBtn').onclick = () => {
 };
 
 render();
+checkHealth();
 loadNodes(false);
 </script>
 </body>

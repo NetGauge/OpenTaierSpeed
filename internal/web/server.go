@@ -22,6 +22,9 @@ import (
 //go:embed static
 var staticFS embed.FS
 
+// version 由构建注入或默认 dev
+var version = "dev"
+
 // ResultHistory 内存结果历史（带锁保护）
 type ResultHistory struct {
 	mu   sync.Mutex
@@ -65,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	// 注意：embed FS 中以 static 为根，StripPrefix 后路径为 css/…，需从 sub FS 提供
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticSub()))))
 	mux.HandleFunc("/api/nodes", s.handleNodes)
+	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/results", s.handleResults)
 	mux.HandleFunc("/api/speedtest/stream", s.handleStream)
 	return mux
@@ -116,6 +120,14 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 		resp["nodes"] = v4
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleHealth 运行环境探测（前端据此禁用 IPv6 选项）
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ipv6":    engine.HasIPv6Cached(),
+		"version": version,
+	})
 }
 
 // handleResults 返回**当前一轮**的测速结果（每轮开始时清空，不保存历史）

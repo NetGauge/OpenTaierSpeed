@@ -180,16 +180,41 @@ func tcpStats(ip string, port, count int) latencyStats {
 
 func sqrt(x float64) float64 { return math.Sqrt(x) }
 
-// HasIPv6 检测本机是否具备 IPv6 互联网出口
+// HasIPv6 检测本机是否真正能访问 IPv6 互联网。
+// 注意：UDP dial 只能验证路由存在、无法验证连通性（存在默认路由但上游不可达时会误报），
+// 因此这里用 TCP 握手探测多个公共 DNS。
 func HasIPv6() bool {
-	d := net.Dialer{Timeout: 2 * time.Second}
-	for _, target := range []string{"[2001:4860:4860::8888]:53", "[2400:3200::1]:53"} {
-		if c, err := d.Dial("udp6", target); err == nil {
+	targets := []string{
+		"[2400:3200::1]:53",         // 阿里 DNS
+		"[2402:4e00::]:53",          // DNSPod
+		"[2001:4860:4860::8888]:53", // Google DNS
+	}
+	for _, t := range targets {
+		c, err := net.DialTimeout("tcp6", t, 2*time.Second)
+		if err == nil {
 			_ = c.Close()
 			return true
 		}
 	}
 	return false
+}
+
+// HasIPv6Cached 带 60s 缓存的探测，避免频繁探测拖慢接口
+var (
+	ipv6Mu      sync.Mutex
+	ipv6Last    bool
+	ipv6Checked time.Time
+)
+
+func HasIPv6Cached() bool {
+	ipv6Mu.Lock()
+	defer ipv6Mu.Unlock()
+	if time.Since(ipv6Checked) < 60*time.Second {
+		return ipv6Last
+	}
+	ipv6Last = HasIPv6()
+	ipv6Checked = time.Now()
+	return ipv6Last
 }
 
 func tcpOK(ip string, port int) bool {

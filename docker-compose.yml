@@ -5,8 +5,19 @@ services:
     container_name: speedtest
     restart: unless-stopped
     ports:
-      - "8080:8080"
-    # Web 模式默认启动；如需换端口可改 environment
+      - "8008:8080"
     environment:
       - PORT=8080
       - HOST=0.0.0.0
+    networks:
+      - speednet
+    # 需要 IPv6 测速：使用下面的 speednet（enable_ipv6），
+    # 或改为 host 网络（此时 ports 映射失效，端口由 PORT 决定）
+
+networks:
+  speednet:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+        - subnet: fd00:172:30::/64
