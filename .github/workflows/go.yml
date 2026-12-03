@@ -1,4 +1,6 @@
-name: Go CI
+# 说明：本工作流只做 vet + 编译 + 二进制自检，**不在 CI 中运行 go test**。
+# go test 统一在本地执行，避免占用 Actions 时间。
+name: Go Build
 
 on:
   push:
@@ -7,7 +9,7 @@ on:
   pull_request:
 
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -19,13 +21,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Vet
+      - name: Vet (静态检查)
         run: go vet ./...
 
-      - name: Build
+      - name: Build (交叉编译)
         run: go build -trimpath -ldflags="-s -w" -o speedtest .
 
-      - name: Smoke test
+      - name: Binary self-check
         run: |
           ./speedtest --version
           ./speedtest cli --help
