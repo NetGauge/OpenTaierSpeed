@@ -1,248 +1,456 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-bs-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenTaierSpeed</title>
 <link rel="stylesheet" href="/static/css/bootstrap.min.css">
 <style>
-body{background:#1f1e2a;color:#e8e6e3;font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-.card{background:#2a2838;border:1px solid #3a3849;border-radius:.75rem}
-.card-header{background:#32303f;border-bottom:1px solid #3a3849;color:#75b8a6;font-weight:600}
-.table{--bs-table-bg:transparent;--bs-table-color:#e8e6e3;--bs-table-border-color:#3a3849;--bs-table-striped-color:#e8e6e3;--bs-table-hover-color:#fff;--bs-table-hover-bg:#32303f}
-.table-striped>tbody>tr:nth-of-type(odd)>*{--bs-table-accent-bg:rgba(255,255,255,.03)}
-.form-select,.btn-outline-secondary{background-color:#2a2838;color:#e8e6e3;border-color:#4a4859}
-.form-select:focus{background-color:#2a2838;color:#e8e6e3}
-.metric{font-size:1.6rem;font-weight:600;color:#75b8a6}
-.metric small{font-size:.85rem;color:#8d887b;font-weight:400}
-.progress{background:#3a3849}.progress-bar{background:#75b8a6}
-.badge.bg-isp-t{background:#5b8def}.badge.bg-isp-u{background:#e0a458}.badge.bg-isp-m{background:#5bc98d}
-.text-muted2{color:#8d887b}
+  :root{
+    --bg:#111219; --card:#1a1c25; --card2:#21232e; --line:#2f3242;
+    --txt:#e9eaf0; --muted:#a3a6b6; --accent:#6fd1b0; --accent-dim:#2c4c43;
+  }
+  body{background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:.7rem}
+  .card-header{background:var(--card2);border-bottom:1px solid var(--line);color:var(--accent);font-weight:600}
+  .form-check-label{color:var(--txt)}
+  .form-check-input{background-color:#2b2e3d;border-color:#4a4e63}
+  .form-check-input:checked{background-color:var(--accent);border-color:var(--accent)}
+  .form-check-input:focus{border-color:var(--accent);box-shadow:0 0 0 .2rem rgba(111,209,176,.25)}
+  .form-label,.sub{color:var(--muted)}
+  .chip{display:inline-flex;align-items:center;gap:.35rem;background:var(--card2);border:1px solid var(--line);
+        border-radius:999px;padding:.15rem .6rem;margin:0 .35rem .35rem 0;font-size:.85rem;color:var(--txt);cursor:pointer;user-select:none}
+  .chip input{margin:0}
+  .chip.on{background:var(--accent-dim);border-color:var(--accent);color:#d6fff3}
+  .region-title{color:var(--accent);font-size:.78rem;letter-spacing:.05em;font-weight:700;margin:.45rem 0 .3rem}
+  .table{--bs-table-bg:transparent;--bs-table-color:var(--txt);--bs-table-border-color:var(--line);
+         --bs-table-striped-color:var(--txt);--bs-table-striped-bg:rgba(255,255,255,.025);
+         --bs-table-hover-color:#fff;--bs-table-hover-bg:rgba(111,209,176,.08)}
+  .metric{font-size:1.55rem;font-weight:600;color:var(--accent)}
+  .metric small{font-size:.8rem;color:var(--muted);font-weight:400}
+  .progress{background:#2b2e3d;height:8px}.progress-bar{background:var(--accent)}
+  .badge-isp{font-weight:500}
+  .bg-isp-t{background:#3d6fd0}.bg-isp-u{background:#c58a35}.bg-isp-m{background:#2f9e6b}
+  .text-muted2{color:var(--muted)!important}
+  .btn-primary{--bs-btn-bg:#4bb394;--bs-btn-border-color:#4bb394;--bs-btn-hover-bg:#3f9c81;--bs-btn-hover-border-color:#3f9c81;--bs-btn-color:#06251c;--bs-btn-hover-color:#06251c}
+  .btn-outline-secondary{--bs-btn-color:var(--txt);--bs-btn-border-color:#4a4e63;--bs-btn-hover-bg:#2b2e3d;--bs-btn-hover-border-color:#5b6079;--bs-btn-hover-color:#fff}
+  .btn-outline-primary{--bs-btn-color:var(--accent);--bs-btn-border-color:var(--accent);--bs-btn-hover-bg:var(--accent-dim);--bs-btn-hover-border-color:var(--accent);--bs-btn-hover-color:#d6fff3}
+  .btn-danger{--bs-btn-bg:#c0504d;--bs-btn-border-color:#c0504d}
 </style>
 </head>
 <body>
-<div class="container py-4" style="max-width:960px">
-  <div class="d-flex align-items-center mb-4">
-    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#75b8a6" stroke-width="2" stroke-linecap="round" class="me-2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-    <h4 class="mb-0" style="color:#75b8a6">OpenTaierSpeed</h4>
+<div class="container py-4" style="max-width:1080px">
+
+  <div class="d-flex align-items-center mb-3">
+    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#6fd1b0" stroke-width="2" stroke-linecap="round" class="me-2">
+      <path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+    <h4 class="mb-0" style="color:#6fd1b0;font-weight:600">OpenTaierSpeed</h4>
   </div>
 
+  <!-- 控制区 -->
   <div class="card mb-3">
-    <div class="card-header">控制区</div>
+    <div class="card-header d-flex justify-content-between align-items-center">
+      <span>测速控制</span>
+      <span class="sub small" id="nodeStatus">节点加载中…</span>
+    </div>
     <div class="card-body">
       <div class="row g-3">
-        <div class="col-md-8">
-          <div class="row g-2 mb-2">
-            <div class="col-md-4">
-              <label class="form-label text-muted2 small mb-1">运营商</label>
-              <div class="d-flex gap-3" id="ispGroup">
-                <div class="form-check"><input class="form-check-input" type="checkbox" value="电信" id="isp-t"><label class="form-check-label" for="isp-t">电信</label></div>
-                <div class="form-check"><input class="form-check-input" type="checkbox" value="联通" id="isp-u"><label class="form-check-label" for="isp-u">联通</label></div>
-                <div class="form-check"><input class="form-check-input" type="checkbox" value="移动" id="isp-m"><label class="form-check-label" for="isp-m">移动</label></div>
-              </div>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label text-muted2 small mb-1">网络</label>
-              <div class="d-flex gap-3" id="famGroup">
-                <div class="form-check"><input class="form-check-input" type="checkbox" value="4" id="fam-4" checked><label class="form-check-label" for="fam-4">IPv4</label></div>
-                <div class="form-check"><input class="form-check-input" type="checkbox" value="6" id="fam-6"><label class="form-check-label" for="fam-6">IPv6</label></div>
-              </div>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label text-muted2 small mb-1">已选 <span id="selCount" class="badge bg-secondary">0</span> 个</label>
-              <div class="d-flex gap-2">
-                <button id="bsgBtn" class="btn btn-sm btn-outline-primary">北上广三网</button>
-                <button id="clearSelBtn" class="btn btn-sm btn-outline-secondary">清空</button>
-              </div>
+        <div class="col-lg-8">
+          <div class="mb-3">
+            <div class="form-label small mb-1">运营商</div>
+            <div id="ispGroup">
+              <label class="chip on"><input class="form-check-input" type="checkbox" value="电信" checked>电信</label>
+              <label class="chip on"><input class="form-check-input" type="checkbox" value="联通" checked>联通</label>
+              <label class="chip on"><input class="form-check-input" type="checkbox" value="移动" checked>移动</label>
             </div>
           </div>
-          <label class="form-label text-muted2 small mb-1">城市（按地区分组，可多选）</label>
-          <div id="regionGroup" class="border rounded p-2" style="max-height:260px;overflow-y:auto;background:#2a2838"></div>
+          <div class="mb-3">
+            <div class="form-label small mb-1">网络</div>
+            <div id="famGroup">
+              <label class="chip on"><input class="form-check-input" type="checkbox" value="4" checked>IPv4</label>
+              <label class="chip"><input class="form-check-input" type="checkbox" value="6">IPv6</label>
+            </div>
+          </div>
+          <div>
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="form-label small mb-0">城市（按地区分组，可多选）</span>
+              <span class="small">
+                <a href="#" class="text-decoration-none me-2" id="selAllProv" style="color:#6fd1b0">全选</a>
+                <a href="#" class="text-decoration-none" id="clearSelBtn" style="color:#a3a6b6">清空</a>
+              </span>
+            </div>
+            <div id="regionGroup" class="border rounded p-2"
+                 style="max-height:380px;overflow-y:auto;background:#161821;border-color:#2f3242!important">
+              <div class="sub small p-2">加载中…</div>
+            </div>
+          </div>
         </div>
-        <div class="col-md-4 d-flex flex-column gap-2 justify-content-end">
-          <button id="refreshBtn" class="btn btn-outline-secondary w-100">刷新节点列表</button>
-          <button id="startBtn" class="btn btn-primary w-100">开始测速</button>
-          <button id="stopBtn" class="btn btn-danger w-100 d-none">停止</button>
+        <div class="col-lg-4 d-flex flex-column">
+          <div class="p-3 rounded mb-2" style="background:#161821;border:1px solid #2f3242">
+            <div class="sub small">已选节点</div>
+            <div class="metric" id="selCount">0</div>
+            <div class="sub small" id="selDetail">—</div>
+          </div>
+          <button id="bsgBtn" class="btn btn-outline-primary btn-sm mb-2">北上广三网（快速选择）</button>
+          <button id="refreshBtn" class="btn btn-outline-secondary btn-sm mb-2">刷新节点列表</button>
+          <button id="startBtn" class="btn btn-primary mb-2">开始测速</button>
+          <button id="stopBtn" class="btn btn-danger d-none">停止</button>
         </div>
       </div>
     </div>
   </div>
 
+  <!-- 实时状态 -->
   <div class="card mb-3 d-none" id="statusCard">
     <div class="card-header">实时状态</div>
     <div class="card-body">
-      <div class="progress mb-3" style="height:8px">
-        <div id="pbar" class="progress-bar" role="progressbar" style="width:0%"></div>
-      </div>
+      <div class="progress mb-3"><div id="pbar" class="progress-bar" style="width:0%"></div></div>
       <div class="row text-center g-3">
-        <div class="col-4"><div class="metric" id="mLat">--<small> ms</small></div><div class="text-muted2 small">延迟</div></div>
-        <div class="col-4"><div class="metric" id="mDown">--<small> Mbps</small></div><div class="text-muted2 small">下载</div></div>
-        <div class="col-4"><div class="metric" id="mUp">--<small> Mbps</small></div><div class="text-muted2 small">上传</div></div>
+        <div class="col-4"><div class="metric" id="mLat">--<small> ms</small></div><div class="sub small">延迟</div></div>
+        <div class="col-4"><div class="metric" id="mDown">--<small> Mbps</small></div><div class="sub small">下载</div></div>
+        <div class="col-4"><div class="metric" id="mUp">--<small> Mbps</small></div><div class="sub small">上传</div></div>
       </div>
-      <div class="text-muted2 small mt-3" id="statusMsg">待开始</div>
+      <div class="sub small mt-3" id="statusMsg">待开始</div>
     </div>
   </div>
 
+  <!-- 结果 -->
   <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
-      <span>结果表格</span>
+      <span>测速结果</span>
       <div class="d-flex gap-2">
         <button id="copyBtn" class="btn btn-sm btn-outline-secondary">复制结果</button>
-        <button id="clearBtn" class="btn btn-sm btn-outline-secondary">清空记录</button>
+        <button id="clearBtn" class="btn btn-sm btn-outline-secondary">清空</button>
       </div>
     </div>
     <div class="card-body">
       <div class="table-responsive">
-        <table class="table table-striped table-hover table-bordered align-middle mb-0">
-          <thead><tr><th>节点名称</th><th>运营商</th><th>省份</th><th>网络</th><th>ICMP(ms)</th><th>TCPing(ms)</th><th>抖动(ms)</th><th>下载(Mbps)</th><th>上传(Mbps)</th></tr></thead>
-          <tbody id="resultBody"><tr><td colspan="7" class="text-center text-muted2">暂无测速记录</td></tr></tbody>
+        <table class="table table-sm table-striped table-hover align-middle mb-0">
+          <thead><tr>
+            <th>节点名称</th><th>运营商</th><th>省份</th><th>网络</th>
+            <th class="text-end">ICMP(ms)</th><th class="text-end">TCPing(ms)</th><th class="text-end">抖动(ms)</th>
+            <th class="text-end">下载(Mbps)</th><th class="text-end">上传(Mbps)</th>
+          </tr></thead>
+          <tbody id="resultBody">
+            <tr><td colspan="9" class="text-center text-muted2">暂无测速记录</td></tr>
+          </tbody>
         </table>
       </div>
     </div>
   </div>
 </div>
+
 <script src="/static/js/bootstrap.bundle.min.js"></script>
 <script>
-const $=id=>document.getElementById(id);
-let es=null,results=[];
+'use strict';
+const $ = id => document.getElementById(id);
+const $$ = sel => Array.from(document.querySelectorAll(sel));
 
-function ispBadge(isp){
-  const c=isp.includes('电信')?'bg-isp-t':isp.includes('联通')?'bg-isp-u':isp.includes('移动')?'bg-isp-m':'bg-secondary';
-  return `<span class="badge ${c}">${isp||'-'}</span>`;
-}
-function fmtLat(v){return v>=0?v.toFixed(1):'-'}
-function render(){
-  const tb=$('resultBody');
-  if(!results.length){tb.innerHTML='<tr><td colspan="8" class="text-center text-muted2">暂无测速记录</td></tr>';return}
-  tb.innerHTML=results.map(r=>`<tr>
-    <td>${r.node.name}</td><td>${ispBadge(r.node.isp)}</td><td>${r.node.province||'-'}</td>
-    <td>${fmtLat(r.icmp?.avg_ms)}</td><td>${fmtLat(r.tcp?.avg_ms)}</td>
-    <td>${r.jitter_ms.toFixed(1)}</td>
-    <td>${r.download_mbps.toFixed(2)}</td><td>${r.upload_mbps.toFixed(2)}</td></tr>`).join('');
-}
-let allNodes=[],v4Nodes=[],v6Nodes=[];
-
-const REGIONS={
-  "华北":["北京","天津","河北","山西","内蒙古"],
-  "东北":["辽宁","吉林","黑龙江"],
-  "华东":["上海","江苏","浙江","安徽","福建","江西","山东"],
-  "华中":["河南","湖北","湖南"],
-  "华南":["广东","广西","海南","香港","澳门"],
-  "西南":["重庆","四川","贵州","云南","西藏"],
-  "西北":["陕西","甘肃","青海","宁夏","新疆"],
+const REGIONS = {
+  '华北': ['北京','天津','河北','山西','内蒙古'],
+  '东北': ['辽宁','吉林','黑龙江'],
+  '华东': ['上海','江苏','浙江','安徽','福建','江西','山东'],
+  '华中': ['河南','湖北','湖南'],
+  '华南': ['广东','广西','海南','香港','澳门','台湾'],
+  '西南': ['重庆','四川','贵州','云南','西藏'],
+  '西北': ['陕西','甘肃','青海','宁夏','新疆']
 };
-const prov2Region={};
-for(const [reg,provs] of Object.entries(REGIONS)) provs.forEach(p=>prov2Region[p]=reg);
+const PROV2REGION = {};
+for (const [reg, provs] of Object.entries(REGIONS)) provs.forEach(p => PROV2REGION[p] = reg);
 
-async function loadNodes(refresh){
-  try{
-    const rv=refresh?'&refresh=1':'';
-    const [d4,d6]=await Promise.all([
-      fetch('/api/nodes'+rv).then(r=>r.json()),
-      fetch('/api/nodes?ipv6=1'+rv).then(r=>r.json())
-    ]);
-    v4Nodes=d4.nodes||[]; v6Nodes=d6.nodes||[];
-    rebuildRegionGroup();
-  }catch(e){alert('获取节点失败: '+e.message)}
+let NODES = { ipv4: [], ipv6: [] };
+let LOADING = false;
+let es = null;
+let results = [];
+
+/* ---------- 节点加载（后台加载 + 轮询） ---------- */
+async function loadNodes(refresh) {
+  if (LOADING) return;
+  LOADING = true;
+  $('nodeStatus').textContent = refresh ? '正在刷新节点…' : '节点加载中…';
+  try {
+    const url = '/api/nodes' + (refresh ? '?refresh=1' : '');
+    const resp = await fetch(url, { cache: 'no-store' });
+    const text = await resp.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      throw new Error(`接口返回异常(HTTP ${resp.status})：${text.slice(0, 80)}`);
+    }
+    if (data.error) throw new Error(data.error);
+    NODES.ipv4 = data.ipv4 || [];
+    NODES.ipv6 = data.ipv6 || [];
+    const ready = !!data.ready;
+    $('nodeStatus').textContent = ready
+      ? `节点就绪：IPv4 ${NODES.ipv4.length} 个 / IPv6 ${NODES.ipv6.length} 个`
+      : '节点加载中…（首次约需 20-60 秒）';
+    renderRegions();
+    updateCount();
+    if (!ready) {
+      LOADING = false;
+      setTimeout(() => loadNodes(false), 1500);
+      return;
+    }
+  } catch (e) {
+    $('nodeStatus').textContent = '节点获取失败';
+    showBanner('获取节点失败：' + e.message);
+  }
+  LOADING = false;
 }
 
-function currentFamily(){ // '4' | '6'
-  const f6=$('fam-6').checked, f4=$('fam-4').checked;
-  if(f6&&!f4) return '6';
+function showBanner(msg) {
+  let el = $('banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'banner';
+    el.className = 'alert alert-danger py-2 small';
+    document.querySelector('.container').prepend(el);
+  }
+  el.textContent = msg;
+  clearTimeout(showBanner._t);
+  showBanner._t = setTimeout(() => el.remove(), 12000);
+}
+
+function currentFamily() {
+  const f4 = $('famGroup').querySelector('input[value="4"]').checked;
+  const f6 = $('famGroup').querySelector('input[value="6"]').checked;
+  if (f6 && !f4) return '6';
   return '4';
 }
 
-function rebuildRegionGroup(){
-  const nodes=currentFamily()==='6'?v6Nodes:v4Nodes;
-  const wrap=$('regionGroup');
-  wrap.innerHTML='';
-  const byProv={};
-  nodes.forEach(n=>{(byProv[n.province]=byProv[n.province]||[]).push(n)});
-  const regions={};
-  for(const [prov,ns] of Object.entries(byProv)){
-    const reg=prov2Region[prov]||'其他';
-    (regions[reg]=regions[reg]||{})[prov]=ns;
+/* ---------- 城市按地区渲染 ---------- */
+function renderRegions() {
+  const fam = currentFamily();
+  const list = fam === '6' ? NODES.ipv6 : NODES.ipv4;
+  const wrap = $('regionGroup');
+  wrap.innerHTML = '';
+  if (!list.length) {
+    wrap.innerHTML = `<div class="sub small p-2">${fam === '6' ? '暂无 IPv6 节点' : (LOADING ? '加载中…' : '暂无节点')}</div>`;
+    return;
   }
-  for(const reg of Object.keys(REGIONS).concat('其他')){
-    if(!regions[reg]) continue;
-    const d=document.createElement('div');
-    d.className='mb-2';
-    d.innerHTML=`<div class="text-muted2 small fw-bold mb-1">${reg}</div>`;
-    const row=document.createElement('div');
-    row.className='d-flex flex-wrap gap-2';
-    for(const prov of Object.keys(regions[reg]).sort((a,b)=>a.localeCompare(b,'zh'))){
-      const id='prov-'+prov;
-      const cnt=regions[reg][prov].length;
-      row.insertAdjacentHTML('beforeend',
-        `<div class="form-check form-check-inline m-0">
-           <input class="form-check-input prov-check" type="checkbox" value="${prov}" data-prov="${prov}" id="${id}">
-           <label class="form-check-label small" for="${id}">${prov}<span class="text-muted2">(${cnt})</span></label>
-         </div>`);
+  const byProv = {};
+  list.forEach(n => { (byProv[n.province] = byProv[n.province] || []).push(n); });
+  const regions = {};
+  for (const [prov, ns] of Object.entries(byProv)) {
+    const reg = PROV2REGION[prov] || '其他';
+    (regions[reg] = regions[reg] || {})[prov] = ns;
+  }
+  const order = Object.keys(REGIONS).concat('其他');
+  for (const reg of order) {
+    if (!regions[reg]) continue;
+    const box = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 'region-title';
+    title.style.cursor = 'pointer';
+    title.title = '点击整组选择/取消';
+    const provsInReg = Object.keys(regions[reg]);
+    title.innerHTML = `${reg} <span class="text-muted2" style="font-weight:400">（${provsInReg.length} 省，点此整组选/取消）</span>`;
+    title.onclick = () => {
+      const boxes = provsInReg.map(p => document.querySelector(`.prov-check[value="${p}"]`)).filter(Boolean);
+      const allOn = boxes.every(b => b.checked);
+      boxes.forEach(b => {
+        b.checked = !allOn;
+        b.closest('.chip').classList.toggle('on', b.checked);
+        wrap.dataset['sel_' + b.value] = b.checked ? '1' : '0';
+      });
+      updateCount();
+    };
+    box.appendChild(title);
+    const row = document.createElement('div');
+    for (const prov of Object.keys(regions[reg]).sort((a, b) => a.localeCompare(b, 'zh'))) {
+      const cnt = regions[reg][prov].length;
+      const label = document.createElement('label');
+      label.className = 'chip';
+      const prev = wrap.dataset['sel_' + prov] === '1';
+      label.innerHTML = `<input class="form-check-input prov-check" type="checkbox" value="${prov}"${prev ? ' checked' : ''}>${prov} <span class="text-muted2">${cnt}</span>`;
+      if (prev) label.classList.add('on');
+      row.appendChild(label);
     }
-    d.appendChild(row);
-    wrap.appendChild(d);
+    box.appendChild(row);
+    wrap.appendChild(box);
   }
-  wrap.querySelectorAll('.prov-check').forEach(cb=>cb.onchange=updateSelCount);
+  $$('.prov-check').forEach(cb => {
+    cb.addEventListener('change', () => {
+      cb.closest('.chip').classList.toggle('on', cb.checked);
+      wrap.dataset['sel_' + cb.value] = cb.checked ? '1' : '0';
+      updateCount();
+    });
+  });
 }
 
-// 依据三组勾选条件解析目标节点 ID 列表（顺序：按省份分组顺序）
-function resolveSelectedIDs(){
-  const isps=$$('#ispGroup input:checked').map(i=>i.value);
-  const fam=currentFamily();
-  const nodes=fam==='6'?v6Nodes:v4Nodes;
-  const provs=new Set($$('.prov-check:checked').map(i=>i.dataset.prov));
-  let out=[];
-  for(const n of nodes){
-    if(provs.size&&!provs.has(n.province)) continue;
-    if(isps.length&&!isps.includes(n.isp)) continue;
+/* ---------- 选择解析 ---------- */
+function selectedISPs() {
+  return $$('#ispGroup input:checked').map(i => i.value);
+}
+function selectedProvs() {
+  return new Set($$('.prov-check:checked').map(i => i.value));
+}
+function resolveSelectedIDs() {
+  const fam = currentFamily();
+  const list = fam === '6' ? NODES.ipv6 : NODES.ipv4;
+  const isps = selectedISPs();
+  const provs = selectedProvs();
+  const out = [];
+  if (provs.size === 0) return out; // 未选城市：不返回任何节点
+  for (const n of list) {
+    if (isps.length && !isps.includes(n.isp)) continue;
+    if (!provs.has(n.province)) continue;
     out.push(n.id);
   }
   return out;
 }
-const $$=sel=>[...document.querySelectorAll(sel)];
-
-function updateSelCount(){
-  $('selCount').textContent=resolveSelectedIDs().length;
+function updateCount() {
+  const ids = resolveSelectedIDs();
+  const provs = selectedProvs();
+  $('selCount').textContent = ids.length;
+  if (provs.size === 0) {
+    $('selDetail').textContent = '未选择城市（请勾选或点“北上广三网”）';
+  } else {
+    $('selDetail').textContent = `省份 ${provs.size} 个 · 运营商 ${selectedISPs().length} 个`;
+  }
 }
 
-function setRunning(on){
-  $('startBtn').classList.toggle('d-none',on);
-  $('stopBtn').classList.toggle('d-none',!on);
-  $('statusCard').classList.toggle('d-none',!on);
-  if(on){$('pbar').style.width='0%';$('mLat').innerHTML='--<small> ms</small>';$('mDown').innerHTML='--<small> Mbps</small>';$('mUp').innerHTML='--<small> Mbps</small>';$('statusMsg').textContent='连接中...'}
+/* ---------- 结果表 ---------- */
+function ispBadge(isp) {
+  const c = isp.includes('电信') ? 'bg-isp-t' : isp.includes('联通') ? 'bg-isp-u' : isp.includes('移动') ? 'bg-isp-m' : 'bg-secondary';
+  return `<span class="badge ${c} badge-isp">${isp || '-'}</span>`;
 }
-function start(){
-  const ids=resolveSelectedIDs();
-  if(!ids.length){alert('请至少选择一个节点');return}
+function num(v, d) { return (typeof v === 'number' && v > 0) ? v.toFixed(d) : '-'; }
+function lat(v) { return (typeof v === 'number' && v >= 0) ? v.toFixed(1) : '-'; }
+
+function render() {
+  const tb = $('resultBody');
+  if (!results.length) {
+    tb.innerHTML = '<tr><td colspan="9" class="text-center text-muted2">暂无测速记录</td></tr>';
+    return;
+  }
+  tb.innerHTML = results.map(r => `<tr>
+    <td>${r.node.name}</td>
+    <td>${ispBadge(r.node.isp)}</td>
+    <td>${r.node.province || '-'}</td>
+    <td>${r.family || 'IPv4'}</td>
+    <td class="text-end">${lat(r.icmp ? r.icmp.avg_ms : -1)}</td>
+    <td class="text-end">${lat(r.tcp ? r.tcp.avg_ms : -1)}</td>
+    <td class="text-end">${num(r.jitter_ms, 1)}</td>
+    <td class="text-end">${num(r.download_mbps, 2)}</td>
+    <td class="text-end">${num(r.upload_mbps, 2)}</td>
+  </tr>`).join('');
+}
+
+/* ---------- 测速 ---------- */
+function setRunning(on) {
+  $('startBtn').classList.toggle('d-none', on);
+  $('stopBtn').classList.toggle('d-none', !on);
+  $('statusCard').classList.toggle('d-none', !on);
+  if (on) {
+    $('pbar').style.width = '0%';
+    $('mLat').innerHTML = '--<small> ms</small>';
+    $('mDown').innerHTML = '--<small> Mbps</small>';
+    $('mUp').innerHTML = '--<small> Mbps</small>';
+    $('statusMsg').textContent = '连接中…';
+  }
+}
+
+function start() {
+  const ids = resolveSelectedIDs();
+  if (selectedProvs().size === 0) { showBanner('请先选择城市（可按地区整组选择，或点“北上广三网”）'); return; }
+  if (!ids.length) { showBanner('当前筛选条件下没有节点，请调整运营商/网络/城市'); return; }
+  const fams = $$('#famGroup input:checked').map(i => i.value);
+  if (!fams.length) { showBanner('请至少选择一种网络（IPv4/IPv6）'); return; }
   setRunning(true);
-  results=[];render(); // 每轮清空
-  const fams=$$('#famGroup input:checked').map(i=>i.value);
-  es=new EventSource(`/api/speedtest/stream?node_ids=${encodeURIComponent(ids.join(','))}&families=${fams.join(',')}`);
+  results = []; render();
+  const url = `/api/speedtest/stream?node_ids=${encodeURIComponent(ids.join(','))}&families=${fams.join(',')}`;
+  es = new EventSource(url);
+  es.addEventListener('progress', e => {
+    const ev = JSON.parse(e.data);
+    $('pbar').style.width = ev.percent + '%';
+    $('statusMsg').textContent = ev.message || ev.stage;
+    if (ev.stage === 'ping' && ev.latency_ms > 0) $('mLat').innerHTML = ev.latency_ms.toFixed(1) + '<small> ms</small>';
+    if (ev.stage === 'download' && ev.rate_mbps > 0) $('mDown').innerHTML = ev.rate_mbps.toFixed(2) + '<small> Mbps</small>';
+    if (ev.stage === 'upload' && ev.rate_mbps > 0) $('mUp').innerHTML = ev.rate_mbps.toFixed(2) + '<small> Mbps</small>';
+  });
+  es.addEventListener('node_result', e => {
+    results.push(JSON.parse(e.data));
+    render();
+  });
+  es.addEventListener('done', () => {
+    if (es) { es.close(); es = null; }
+    setRunning(false);
+    $('pbar').style.width = '100%';
+    $('statusMsg').textContent = `测速完成，共 ${results.length} 条结果`;
+  });
+  es.addEventListener('error', e => {
+    if (e.data) {
+      try { showBanner('测速失败：' + (JSON.parse(e.data).error || '未知错误')); } catch (_) {}
+    }
+    if (es) { es.close(); es = null; }
+    setRunning(false);
+    $('statusMsg').textContent = '已停止或连接中断';
+  });
 }
-$('startBtn').onclick=start;
-$('stopBtn').onclick=()=>{if(es){es.close();es=null}setRunning(false);$('statusMsg').textContent='已停止'};
-$('refreshBtn').onclick=()=>loadNodes(true);
-$('bsgBtn').onclick=()=>{
-  $$('.prov-check').forEach(cb=>cb.checked=['北京','上海','广东'].includes(cb.dataset.prov));
-  updateSelCount();
-};
-$('clearSelBtn').onclick=()=>{$$('.prov-check').forEach(cb=>cb.checked=false);updateSelCount()};
-$('#fam-4').onchange=()=>{rebuildRegionGroup();updateSelCount()};
-$('#fam-6').onchange=()=>{rebuildRegionGroup();updateSelCount()};
-$('#ispGroup').onchange=updateSelCount;
 
-function fmtLat(v){return v>=0?v.toFixed(1):'-'}
-function render(){
-  const tb=$('resultBody');
-  if(!results.length){tb.innerHTML='<tr><td colspan="9" class="text-center text-muted2">暂无测速记录</td></tr>';return}
-  tb.innerHTML=results.map(r=>`<tr>
-    <td>${r.node.name}</td><td>${ispBadge(r.node.isp)}</td><td>${r.node.province||'-'}</td><td>${r.family||'IPv4'}</td>
-    <td>${fmtLat(r.icmp?.avg_ms)}</td><td>${fmtLat(r.tcp?.avg_ms)}</td>
-    <td>${r.jitter_ms.toFixed(1)}</td>
-    <td>${r.download_mbps>0?r.download_mbps.toFixed(2):'-'}</td><td>${r.upload_mbps>0?r.upload_mbps.toFixed(2):'-'}</td></tr>`).join('');
-}
-es=null,results=[];
-$('startBtn').classList.remove('d-none');
+/* ---------- 事件绑定 ---------- */
+$('startBtn').onclick = start;
+$('stopBtn').onclick = () => {
+  if (es) { es.close(); es = null; }
+  setRunning(false);
+  $('statusMsg').textContent = '已停止';
+};
+$('refreshBtn').onclick = () => loadNodes(true);
+$('bsgBtn').onclick = () => {
+  $$('.prov-check').forEach(cb => {
+    const on = ['北京', '上海', '广东'].includes(cb.value);
+    cb.checked = on;
+    cb.closest('.chip').classList.toggle('on', on);
+    $('regionGroup').dataset['sel_' + cb.value] = on ? '1' : '0';
+  });
+  updateCount();
+};
+$('clearSelBtn').onclick = (e) => {
+  e.preventDefault();
+  $$('.prov-check').forEach(cb => {
+    cb.checked = false;
+    cb.closest('.chip').classList.remove('on');
+    $('regionGroup').dataset['sel_' + cb.value] = '0';
+  });
+  updateCount();
+};
+$('selAllProv').onclick = (e) => {
+  e.preventDefault();
+  $$('.prov-check').forEach(cb => {
+    cb.checked = true;
+    cb.closest('.chip').classList.add('on');
+    $('regionGroup').dataset['sel_' + cb.value] = '1';
+  });
+  updateCount();
+};
+$('famGroup').addEventListener('change', () => {
+  $$('#famGroup .chip').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+  renderRegions();
+  updateCount();
+});
+$('ispGroup').addEventListener('change', () => {
+  $$('#ispGroup .chip').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+  updateCount();
+});
+$('clearBtn').onclick = async () => {
+  results = []; render();
+  try { await fetch('/api/results', { method: 'DELETE' }); } catch (_) {}
+};
+$('copyBtn').onclick = () => {
+  const txt = results.map(r =>
+    [r.node.name, r.node.isp, r.node.province || '-', r.family || 'IPv4',
+     'ICMP ' + lat(r.icmp ? r.icmp.avg_ms : -1) + 'ms',
+     'TCPing ' + lat(r.tcp ? r.tcp.avg_ms : -1) + 'ms',
+     '抖动 ' + num(r.jitter_ms, 1) + 'ms',
+     '↓ ' + num(r.download_mbps, 2) + 'Mbps',
+     '↑ ' + num(r.upload_mbps, 2) + 'Mbps'].join('\t')
+  ).join('\n');
+  navigator.clipboard.writeText(txt).then(() => showBanner('已复制到剪贴板'), () => showBanner('复制失败'));
+};
+
+render();
 loadNodes(false);
 </script>
 </body>

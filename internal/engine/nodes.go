@@ -168,31 +168,30 @@ func fetchNodes(ctx context.Context, base, ip, province, city, oper string, ipv6
 	return out, nil
 }
 
-// nodeCache 带锁的节点缓存
+// nodeCache 带锁的节点缓存（支持后台加载 + 就绪状态查询）
 type nodeCache struct {
-	mu     sync.RWMutex
-	nodes  []NodeInfo
-	nodes6 []NodeInfo // IPv6 节点
-	base   string
-	exp    time.Time
+	mu      sync.RWMutex
+	v4      []NodeInfo
+	v6      []NodeInfo
+	base    string
+	ready   bool
+	loading bool
+	done    chan struct{}
+	err     error
 }
 
-func (c *nodeCache) get() ([]NodeInfo, []NodeInfo, bool) {
+func (c *nodeCache) snapshot() (v4, v6 []NodeInfo, ready, loading bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if time.Now().Before(c.exp) && len(c.nodes) > 0 {
-		return c.nodes, c.nodes6, true
+	v4 = c.v4
+	v6 = c.v6
+	if v4 == nil {
+		v4 = []NodeInfo{}
 	}
-	return nil, nil, false
-}
-
-func (c *nodeCache) set(v4, v6 []NodeInfo, base string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.nodes = v4
-	c.nodes6 = v6
-	c.base = base
-	c.exp = time.Now().Add(7 * 24 * time.Hour) // 每周一定时刷新，此处兜底
+	if v6 == nil {
+		v6 = []NodeInfo{}
+	}
+	return v4, v6, c.ready, c.loading
 }
 
 // provinceCity 省份 → 省会城市映射（用于全量节点遍历）
@@ -268,56 +267,104 @@ func (e *taierEngine) fetchAllNodes(ctx context.Context, ip string, ipv6 bool) (
 	return all, nil
 }
 
-// loadNodes 全量拉取并写入缓存（v4 + v6 两个列表）
-func (e *taierEngine) loadNodes(ctx context.Context) error {
+// fetchBoth 拉取 IPv4 与 IPv6 全量节点
+func (e *taierEngine) fetchBoth(ctx context.Context) ([]NodeInfo, []NodeInfo, error) {
 	_, info, err := FetchClient(ctx)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	v4, err := e.fetchAllNodes(ctx, info.IP, false)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	var v6 []NodeInfo
-	if v6n, err := e.fetchAllNodes(ctx, info.IP, true); err == nil {
-		v6 = v6n
+	if n6, e2 := e.fetchAllNodes(ctx, info.IP, true); e2 == nil {
+		v6 = n6
 	}
-	e.cache.set(v4, v6, e.ctrlBase)
-	return nil
+	return v4, v6, nil
 }
 
-// Nodes 实现 Engine.Nodes：优先读缓存，失效时全量重新拉取
-// ipv6=true 返回 IPv6 节点列表
-func (e *taierEngine) Nodes(ctx context.Context, refresh bool, ipv6 bool) ([]NodeInfo, error) {
-	if !refresh {
-		v4, v6, ok := e.cache.get()
-		if ok {
-			if ipv6 {
-				if len(v6) > 0 {
-					return v6, nil
-				}
-			} else {
-				return v4, nil
+// EnsureLoaded 后台异步加载节点；已加载且未强制刷新时立即返回。
+// 不会阻塞调用方，适合 HTTP 接口（避免长请求被代理断开）。
+func (e *taierEngine) EnsureLoaded(force bool) {
+	c := &e.cache
+	c.mu.Lock()
+	if c.loading {
+		c.mu.Unlock()
+		return
+	}
+	if c.ready && !force {
+		c.mu.Unlock()
+		return
+	}
+	c.loading = true
+	c.done = make(chan struct{})
+	done := c.done
+	c.mu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		v4, v6, err := e.fetchBoth(ctx)
+		c.mu.Lock()
+		if err == nil && len(v4) > 0 {
+			c.v4, c.v6, c.ready, c.err = v4, v6, true, nil
+		} else if err != nil {
+			c.err = err
+		}
+		c.loading = false
+		close(done)
+		c.mu.Unlock()
+	}()
+}
+
+// waitLoaded 等待后台加载完成（CLI 用）
+func (e *taierEngine) waitLoaded(ctx context.Context) error {
+	c := &e.cache
+	for {
+		c.mu.RLock()
+		ready, loading, done, lerr := c.ready, c.loading, c.done, c.err
+		c.mu.RUnlock()
+		if ready {
+			return nil
+		}
+		if !loading {
+			if lerr != nil {
+				return lerr
 			}
+			e.EnsureLoaded(false)
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-done:
 		}
 	}
-	if err := e.loadNodes(ctx); err != nil {
-		// 缓存旧值兜底
-		if v4, v6, ok := e.cache.get(); ok {
-			if ipv6 && len(v6) > 0 {
-				return v6, nil
-			}
-			if !ipv6 && len(v4) > 0 {
-				return v4, nil
-			}
-		}
+}
+
+// Snapshot 返回当前缓存快照（不触发加载）
+func (e *taierEngine) Snapshot() (v4, v6 []NodeInfo, ready, loading bool) {
+	return e.cache.snapshot()
+}
+
+// Nodes 阻塞式获取节点（CLI 使用）：refresh=true 强制重新拉取
+func (e *taierEngine) Nodes(ctx context.Context, refresh bool, ipv6 bool) ([]NodeInfo, error) {
+	e.EnsureLoaded(refresh)
+	if err := e.waitLoaded(ctx); err != nil {
 		return nil, err
 	}
-	v4, v6, _ := e.cache.get()
+	v4, v6, _, _ := e.Snapshot()
 	if ipv6 {
 		return v6, nil
 	}
 	return v4, nil
+}
+
+// RefreshNodes 手动刷新（阻塞，供 CLI）
+func (e *taierEngine) RefreshNodes(ctx context.Context) error {
+	e.EnsureLoaded(true)
+	return e.waitLoaded(ctx)
 }
 
 // StartWeeklyRefresh 启动每周一 0 点自动刷新节点的后台任务
@@ -334,16 +381,9 @@ func (e *taierEngine) StartWeeklyRefresh() {
 			}
 			next = next.AddDate(0, 0, days)
 			time.Sleep(time.Until(next))
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			_ = e.loadNodes(ctx)
-			cancel()
+			e.EnsureLoaded(true)
 		}
 	}()
-}
-
-// RefreshNodes 手动刷新节点缓存
-func (e *taierEngine) RefreshNodes(ctx context.Context) error {
-	return e.loadNodes(ctx)
 }
 
 // BSGNodes 返回北上广三网节点（IPv4 或 IPv6）

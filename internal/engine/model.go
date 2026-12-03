@@ -87,8 +87,12 @@ type Options struct {
 type Engine interface {
 	// Nodes 获取（缓存）可用节点列表；ipv6=true 返回 IPv6 节点
 	Nodes(ctx context.Context, refresh bool, ipv6 bool) ([]NodeInfo, error)
-	// RefreshNodes 手动刷新全量节点缓存
+	// RefreshNodes 手动刷新全量节点缓存（阻塞）
 	RefreshNodes(ctx context.Context) error
+	// EnsureLoaded 后台异步加载（force=true 强制刷新），立即返回
+	EnsureLoaded(force bool)
+	// Snapshot 读取当前缓存快照（不触发加载）
+	Snapshot() (v4, v6 []NodeInfo, ready, loading bool)
 	// RunTest 对一个或多个节点**顺序轮流**测速（严格禁止并发）。
 	// nodeIDs 为空时自动选择最优节点；onNodeResult 每个节点完成时回调。
 	RunTest(ctx context.Context, nodeIDs []string, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error)

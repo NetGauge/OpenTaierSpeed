@@ -92,20 +92,30 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	refresh := q.Get("refresh") == "1"
-	ipv6 := q.Get("ipv6") == "1"
-	if refresh {
-		// 手动刷新：更新全量缓存后再返回
-		if err := s.Eng.RefreshNodes(r.Context()); err != nil {
-			// 刷新失败仍返回旧缓存
-		}
+	// 刷新：触发后台重新拉取，立即返回当前缓存（不阻塞请求）
+	if q.Get("refresh") == "1" {
+		s.Eng.EnsureLoaded(true)
 	}
-	nodes, err := s.Eng.Nodes(r.Context(), false, ipv6)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
+	v4, v6, ready, loading := s.Eng.Snapshot()
+	if !ready && !loading {
+		s.Eng.EnsureLoaded(false)
+		loading = true
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes, "count": len(nodes)})
+	resp := map[string]any{
+		"ready":   ready,
+		"loading": loading,
+		"ipv4":    v4,
+		"ipv6":    v6,
+		"count":   len(v4),
+		"count6":  len(v6),
+	}
+	// 兼容旧调用：?ipv6=1 时额外给出 nodes 字段
+	if q.Get("ipv6") == "1" {
+		resp["nodes"] = v6
+	} else {
+		resp["nodes"] = v4
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // handleResults 返回**当前一轮**的测速结果（每轮开始时清空，不保存历史）
