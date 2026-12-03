@@ -229,6 +229,16 @@ var provinceCity = map[string]string{
 
 var ispsAll = []string{ISPTelecom, ISPUnicom, ISPMobile}
 
+// ispRank 运营商固定顺序：电信(0) → 联通(1) → 移动(2)，未知排最后
+func ispRank(isp string) int {
+	for i, s := range ispsAll {
+		if s == isp {
+			return i
+		}
+	}
+	return len(ispsAll)
+}
+
 var bsgProvinces = map[string]bool{"北京": true, "上海": true, "广东": true}
 
 func isBSG(prov string) bool { return bsgProvinces[prov] }
@@ -279,8 +289,9 @@ func (e *taierEngine) fetchAllNodes(ctx context.Context, ip string, ipv6 bool) (
 		if all[i].Province != all[j].Province {
 			return all[i].Province < all[j].Province
 		}
-		if all[i].ISP != all[j].ISP {
-			return all[i].ISP < all[j].ISP
+		// 运营商固定顺序：电信 → 联通 → 移动（与界面选项顺序一致）
+		if ri, rj := ispRank(all[i].ISP), ispRank(all[j].ISP); ri != rj {
+			return ri < rj
 		}
 		return all[i].Name < all[j].Name
 	})

@@ -21,7 +21,7 @@
   .chip{display:inline-flex;align-items:center;gap:.3rem;background:var(--card2);border:1px solid var(--line);
         border-radius:999px;padding:.1rem .55rem;margin:0 .3rem .3rem 0;font-size:.82rem;color:var(--txt);cursor:pointer;user-select:none}
   .chip input{margin:0}
-  .chip.on{background:var(--accent-dim);border-color:var(--accent);color:#d6fff3}
+  .chip.on{background:var(--accent-dim);color:#d6fff3}
   .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:2px}
   .dot.t{background:#5b8def}.dot.u{background:#e0a458}.dot.m{background:#5bc98d}
   .region-title{color:var(--accent);font-size:.78rem;letter-spacing:.05em;font-weight:700;margin:.45rem 0 .3rem}
@@ -38,6 +38,7 @@
   .btn-outline-secondary{--bs-btn-color:var(--txt);--bs-btn-border-color:#4a4e63;--bs-btn-hover-bg:#2b2e3d;--bs-btn-hover-border-color:#5b6079;--bs-btn-hover-color:#fff}
   .btn-outline-primary{--bs-btn-color:var(--accent);--bs-btn-border-color:var(--accent);--bs-btn-hover-bg:var(--accent-dim);--bs-btn-hover-border-color:var(--accent);--bs-btn-hover-color:#d6fff3}
   .btn-danger{--bs-btn-bg:#c0504d;--bs-btn-border-color:#c0504d}
+  #startBtn:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(.3)}
 </style>
 </head>
 <body>
@@ -59,18 +60,18 @@
       <div class="row g-3">
         <div class="col-lg-8">
           <div class="mb-3">
-            <div class="form-label small mb-1">运营商<span class="text-muted2">（不选 = 全部）</span></div>
+            <div class="form-label small mb-1">运营商<span class="text-muted2">（必选）</span></div>
             <div id="ispGroup">
-              <label class="chip"><input class="form-check-input" type="checkbox" value="电信">电信</label>
-              <label class="chip"><input class="form-check-input" type="checkbox" value="联通">联通</label>
-              <label class="chip"><input class="form-check-input" type="checkbox" value="移动">移动</label>
+              <label class="chip"><input class="opt" type="checkbox" value="电信"><span class="box"></span>电信</label>
+              <label class="chip"><input class="opt" type="checkbox" value="联通"><span class="box"></span>联通</label>
+              <label class="chip"><input class="opt" type="checkbox" value="移动"><span class="box"></span>移动</label>
             </div>
           </div>
           <div class="mb-3">
             <div class="form-label small mb-1">网络</div>
             <div id="famGroup">
-              <label class="chip on"><input class="form-check-input" type="checkbox" value="4" checked>IPv4</label>
-              <label class="chip"><input class="form-check-input" type="checkbox" value="6">IPv6</label>
+              <label class="chip on"><input class="opt" type="checkbox" value="4" checked><span class="box"></span>IPv4</label>
+              <label class="chip"><input class="opt" type="checkbox" value="6"><span class="box"></span>IPv6</label>
             </div>
           </div>
           <div>
@@ -78,6 +79,7 @@
               <span class="form-label small mb-0">城市（按地区分组，按知名度排序，可多选）</span>
               <span class="small">
                 <span class="text-muted2 me-2" id="cityStat">—</span>
+                <a href="#" class="text-decoration-none me-2" id="toggleCities" style="color:#6fd1b0">收起</a>
                 <a href="#" class="text-decoration-none me-2" id="selAllProv" style="color:#6fd1b0">全选</a>
                 <a href="#" class="text-decoration-none" id="clearSelBtn" style="color:#a3a6b6">清空</a>
               </span>
@@ -262,13 +264,20 @@ function showBanner(msg) {
 function currentFamily() {
   const f4 = $('famGroup').querySelector('input[value="4"]').checked;
   const f6 = $('famGroup').querySelector('input[value="6"]').checked;
-  if (f6 && !f4) return '6';
-  return '4';
+  if (f4 && f6) return '4'; // 双栈时城市列表按 IPv4 展示
+  if (f6) return '6';
+  if (f4) return '4';
+  return ''; // 都没选
 }
 
 /* ---------- 城市按地区渲染（城市为选择单位，按知名度排序） ---------- */
 function renderRegions() {
   const fam = currentFamily();
+  if (!fam) {
+    $('regionGroup').innerHTML = '<div class="sub small p-2">请先选择网络（IPv4 / IPv6）</div>';
+    $('cityStat').textContent = '—';
+    return;
+  }
   const all = fam === '6' ? NODES.ipv6 : NODES.ipv4;
   const isps = selectedISPs();
   // 运营商筛选先生效：城市只展示当前运营商下存在的节点
@@ -347,8 +356,8 @@ function renderRegions() {
       label.title = `${e.prov} · ${shortCity(e.city)}：${[...e.isps].join('/')} 共 ${e.count} 个节点`;
       const dots = ['电信', '联通', '移动'].map(i =>
         e.isps.has(i) ? `<span class="dot ${i === '电信' ? 't' : i === '联通' ? 'u' : 'm'}"></span>` : '').join('');
-      label.innerHTML = `<input class="form-check-input city-check" type="checkbox" value="${key}" data-key="${key}"${prevSel[key] ? ' checked' : ''}>` +
-        `${shortCity(e.city)}<span style="margin-left:3px">${dots}</span>` +
+      label.innerHTML = `<input class="opt city-check" type="checkbox" value="${key}" data-key="${key}"${prevSel[key] ? ' checked' : ''}>` +
+        `<span class="box"></span>${shortCity(e.city)}<span style="margin-left:3px">${dots}</span>` +
         `<span class="text-muted2" style="font-size:.75rem">${e.count}</span>`;
       row.appendChild(label);
     }
@@ -404,9 +413,10 @@ function resolveSelectedIDs() {
   const isps = selectedISPs();
   const keys = selectedCities();
   const out = [];
-  if (keys.size === 0) return out; // 未选择城市：不返回节点
+  // 三组（运营商/网络/城市）都必须至少选择一项，未选择不等于全选
+  if (!fam || isps.length === 0 || keys.size === 0) return out;
   for (const n of list) {
-    if (isps.length && !isps.includes(n.isp)) continue;
+    if (!isps.includes(n.isp)) continue;
     const key = n.province + '|' + (n.city || n.province);
     if (!keys.has(key)) continue;
     out.push(n.province + '|' + (n.city || n.province) + '|' + n.isp);
@@ -416,11 +426,19 @@ function resolveSelectedIDs() {
 function updateCount() {
   const ids = resolveSelectedIDs();
   const cities = selectedCities();
+  const isps = selectedISPs();
+  const famCnt = $$('#famGroup input:checked').length;
+
+  const missing = [];
+  if (isps.length === 0) missing.push('运营商');
+  if (famCnt === 0) missing.push('网络');
+  if (cities.size === 0) missing.push('城市');
+
   $('selCount').textContent = ids.length;
-  if (cities.size === 0) {
-    $('selDetail').textContent = '未选择城市（请勾选或点“北上广三网”）';
+  $('startBtn').disabled = missing.length > 0 || ids.length === 0;
+  if (missing.length) {
+    $('selDetail').textContent = `请选择：${missing.join(' / ')}`;
   } else {
-    const famCnt = $$('#famGroup input:checked').length || 1;
     $('selDetail').textContent = `${cities.size} 个城市 · 预计 ${Math.ceil(ids.length * famCnt * 25 / 60)} 分钟`;
   }
 }
@@ -468,10 +486,12 @@ function setRunning(on) {
 
 function start() {
   const ids = resolveSelectedIDs();
-  if (selectedCities().size === 0) { showBanner('请先选择城市（可按地区整组选择，或点“北上广三网”）'); return; }
-  if (!ids.length) { showBanner('当前筛选条件下没有节点，请调整运营商/网络/城市'); return; }
+  if (selectedISPs().length === 0) { showBanner('请至少选择一个运营商'); return; }
   const fams = $$('#famGroup input:checked').map(i => i.value);
   if (!fams.length) { showBanner('请至少选择一种网络（IPv4/IPv6）'); return; }
+  if (selectedCities().size === 0) { showBanner('请先选择城市（可按地区整组选择，或点“北上广三网”）'); return; }
+  if (!ids.length) { showBanner('当前筛选条件下没有节点，请调整运营商/网络/城市'); return; }
+  collapseCities(true); // 开始测速后收起地区选择器
   setRunning(true);
   results = []; render();
   const url = `/api/speedtest/stream?node_keys=${encodeURIComponent(ids.join(','))}&families=${fams.join(',')}`;
@@ -504,6 +524,21 @@ function start() {
   });
 }
 
+/* ---------- 地区选择器收起/展开 ---------- */
+function collapseCities(hide) {
+  const box = $('regionGroup');
+  const nav = $('regionNav');
+  if (hide) {
+    box.classList.add('d-none');
+    nav.classList.add('d-none');
+    $('toggleCities').textContent = '展开';
+  } else {
+    box.classList.remove('d-none');
+    nav.classList.remove('d-none');
+    $('toggleCities').textContent = '收起';
+  }
+}
+
 /* ---------- 事件绑定 ---------- */
 $('startBtn').onclick = start;
 $('stopBtn').onclick = () => {
@@ -512,6 +547,10 @@ $('stopBtn').onclick = () => {
   $('statusMsg').textContent = '已停止';
 };
 $('refreshBtn').onclick = () => loadNodes(true);
+$('toggleCities').onclick = (e) => {
+  e.preventDefault();
+  collapseCities(!$('regionGroup').classList.contains('d-none'));
+};
 $('bsgBtn').onclick = () => {
   $$('.city-check').forEach(cb => {
     const city = shortCity(cb.value.split('|')[1] || '');
