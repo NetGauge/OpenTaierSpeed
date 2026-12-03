@@ -19,8 +19,8 @@ import (
 
 // Renderer CLI 终端表现层
 type Renderer struct {
-	Out io.Writer
-	Err io.Writer
+	Out   io.Writer
+	Err   io.Writer
 	IsTTY bool
 }
 

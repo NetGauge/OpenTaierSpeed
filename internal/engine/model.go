@@ -11,14 +11,14 @@ const (
 
 // NodeInfo 泰尔测速节点信息
 type NodeInfo struct {
-	ID       string `json:"id"`        // 节点 ID（hostid）
-	Name     string `json:"name"`      // 节点名称（hostname）
-	ISP      string `json:"isp"`       // 运营商：电信/联通/移动
-	Province string `json:"province"`  // 省份
-	City     string `json:"city"`      // 城市
-	HostIP   string `json:"host_ip"`   // 测速服务器 IP
-	Port     int    `json:"port"`      // 测速服务器端口
-	PName    string `json:"pname"`     // 节点展示名
+	ID       string `json:"id"`       // 节点 ID（hostid）
+	Name     string `json:"name"`     // 节点名称（hostname）
+	ISP      string `json:"isp"`      // 运营商：电信/联通/移动
+	Province string `json:"province"` // 省份
+	City     string `json:"city"`     // 城市
+	HostIP   string `json:"host_ip"`  // 测速服务器 IP
+	Port     int    `json:"port"`     // 测速服务器端口
+	PName    string `json:"pname"`    // 节点展示名
 }
 
 // Addr 测速服务器 host:port
@@ -38,28 +38,29 @@ const (
 
 // ProgressEvent 实时进度事件（CLI 与 Web 共用）
 type ProgressEvent struct {
-	Stage      ProgressStage `json:"stage"`       // 当前阶段
-	Percent    int           `json:"percent"`     // 0-100
-	RateMbps   float64       `json:"rate_mbps"`   // 瞬时速率 Mbps
-	LatencyMS  float64       `json:"latency_ms"`  // 当前延迟 ms
-	JitterMS   float64       `json:"jitter_ms"`   // 抖动 ms
-	Family     string        `json:"family,omitempty"` // IPv4/IPv6
-	Message    string        `json:"message"`     // 提示信息
+	Stage     ProgressStage `json:"stage"`            // 当前阶段
+	Percent   int           `json:"percent"`          // 0-100
+	RateMbps  float64       `json:"rate_mbps"`        // 瞬时速率 Mbps
+	LatencyMS float64       `json:"latency_ms"`       // 当前延迟 ms
+	JitterMS  float64       `json:"jitter_ms"`        // 抖动 ms
+	Family    string        `json:"family,omitempty"` // IPv4/IPv6
+	Message   string        `json:"message"`          // 提示信息
 }
 
 // TestResult 单次测速结果
 type TestResult struct {
-	Time        string   `json:"time"`          // 测试时间
-	Node        NodeInfo `json:"node"`          // 节点信息
-	LatencyMS   float64  `json:"latency_ms"`    // 平均延迟 ms（ICMP 优先，不可用时取 TCP）
-	JitterMS    float64  `json:"jitter_ms"`     // 抖动 ms（同上）
-	LossPercent float64  `json:"loss_percent"`  // 丢包率 %（同上）
-	Family      string   `json:"family"`        // IPv4 / IPv6
-	ICMP        LatencyStat `json:"icmp"`       // ICMP Ping 独立结果
-	TCP         LatencyStat `json:"tcp"`        // TCP Ping（tcping）独立结果
-	Download    float64  `json:"download_mbps"` // 下载速率 Mbps
-	Upload      float64  `json:"upload_mbps"`   // 上传速率 Mbps
-	Elapsed     float64  `json:"elapsed_s"`     // 耗时 s
+	Time        string      `json:"time"`            // 测试时间
+	Node        NodeInfo    `json:"node"`            // 节点信息
+	LatencyMS   float64     `json:"latency_ms"`      // 平均延迟 ms（ICMP 优先，不可用时取 TCP）
+	JitterMS    float64     `json:"jitter_ms"`       // 抖动 ms（同上）
+	LossPercent float64     `json:"loss_percent"`    // 丢包率 %（同上）
+	Family      string      `json:"family"`          // IPv4 / IPv6
+	ICMP        LatencyStat `json:"icmp"`            // ICMP Ping 独立结果
+	TCP         LatencyStat `json:"tcp"`             // TCP Ping（tcping）独立结果
+	Download    float64     `json:"download_mbps"`   // 下载速率 Mbps
+	Upload      float64     `json:"upload_mbps"`     // 上传速率 Mbps
+	Elapsed     float64     `json:"elapsed_s"`       // 耗时 s
+	Error       string      `json:"error,omitempty"` // 失败原因（该行显示为 "-"）
 }
 
 // LatencyStat 单一探测方式的延迟统计
@@ -68,6 +69,13 @@ type LatencyStat struct {
 	JitterMS float64 `json:"jitter_ms"` // 抖动 ms
 	LossPct  float64 `json:"loss_pct"`  // 丢包率 %
 }
+
+// ErrNoIPv6 本机无 IPv6 出口
+var ErrNoIPv6 = errNoIPv6{}
+
+type errNoIPv6 struct{}
+
+func (errNoIPv6) Error() string { return "本机无 IPv6 出口，无法进行 IPv6 测速" }
 
 // ErrBusy 已有测速任务进行中
 var ErrBusy = errBusy{}

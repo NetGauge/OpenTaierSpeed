@@ -59,11 +59,11 @@
       <div class="row g-3">
         <div class="col-lg-8">
           <div class="mb-3">
-            <div class="form-label small mb-1">运营商</div>
+            <div class="form-label small mb-1">运营商<span class="text-muted2">（不选 = 全部）</span></div>
             <div id="ispGroup">
-              <label class="chip on"><input class="form-check-input" type="checkbox" value="电信" checked>电信</label>
-              <label class="chip on"><input class="form-check-input" type="checkbox" value="联通" checked>联通</label>
-              <label class="chip on"><input class="form-check-input" type="checkbox" value="移动" checked>移动</label>
+              <label class="chip"><input class="form-check-input" type="checkbox" value="电信">电信</label>
+              <label class="chip"><input class="form-check-input" type="checkbox" value="联通">联通</label>
+              <label class="chip"><input class="form-check-input" type="checkbox" value="移动">移动</label>
             </div>
           </div>
           <div class="mb-3">
@@ -393,7 +393,7 @@ function resolveSelectedIDs() {
     if (isps.length && !isps.includes(n.isp)) continue;
     const key = n.province + '|' + (n.city || n.province);
     if (!keys.has(key)) continue;
-    out.push(n.id);
+    out.push(n.province + '|' + (n.city || n.province) + '|' + n.isp);
   }
   return out;
 }
@@ -423,8 +423,8 @@ function render() {
     tb.innerHTML = '<tr><td colspan="9" class="text-center text-muted2">暂无测速记录</td></tr>';
     return;
   }
-  tb.innerHTML = results.map(r => `<tr>
-    <td>${r.node.name}</td>
+  tb.innerHTML = results.map(r => `<tr class="${r.error ? 'text-muted2' : ''}">
+    <td>${r.node.name}${r.error ? ` <span title="${r.error}" style="cursor:help">⚠</span>` : ''}</td>
     <td>${ispBadge(r.node.isp)}</td>
     <td>${r.node.province || '-'}</td>
     <td>${r.family || 'IPv4'}</td>
@@ -458,7 +458,7 @@ function start() {
   if (!fams.length) { showBanner('请至少选择一种网络（IPv4/IPv6）'); return; }
   setRunning(true);
   results = []; render();
-  const url = `/api/speedtest/stream?node_ids=${encodeURIComponent(ids.join(','))}&families=${fams.join(',')}`;
+  const url = `/api/speedtest/stream?node_keys=${encodeURIComponent(ids.join(','))}&families=${fams.join(',')}`;
   es = new EventSource(url);
   es.addEventListener('progress', e => {
     const ev = JSON.parse(e.data);

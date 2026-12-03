@@ -180,6 +180,18 @@ func tcpStats(ip string, port, count int) latencyStats {
 
 func sqrt(x float64) float64 { return math.Sqrt(x) }
 
+// HasIPv6 检测本机是否具备 IPv6 互联网出口
+func HasIPv6() bool {
+	d := net.Dialer{Timeout: 2 * time.Second}
+	for _, target := range []string{"[2001:4860:4860::8888]:53", "[2400:3200::1]:53"} {
+		if c, err := d.Dial("udp6", target); err == nil {
+			_ = c.Close()
+			return true
+		}
+	}
+	return false
+}
+
 func tcpOK(ip string, port int) bool {
 	c, err := net.DialTimeout("tcp", hostPort(ip, port), 2*time.Second)
 	if err != nil {
@@ -193,8 +205,8 @@ func tcpOK(ip string, port int) bool {
 
 type byteCounter struct{ n atomic.Int64 }
 
-func (c *byteCounter) add(n int)    { c.n.Add(int64(n)) }
-func (c *byteCounter) snap() int64  { return c.n.Load() }
+func (c *byteCounter) add(n int)   { c.n.Add(int64(n)) }
+func (c *byteCounter) snap() int64 { return c.n.Load() }
 
 func calcMbps(nbytes int64, durationMS float64) float64 {
 	if durationMS <= 0 {
@@ -388,7 +400,9 @@ func runPhase(ctx context.Context, s NodeInfo, down bool, threads, lengthS, inte
 		}
 		if onProgress != nil && index > preheat {
 			pct := (index - preheat) * 100 / points
-			if pct > 100 { pct = 100 }
+			if pct > 100 {
+				pct = 100
+			}
 			onProgress(speed, pct)
 		}
 	}
@@ -527,8 +541,16 @@ func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 
 		family = "IPv6"
 	}
 
-	// 解析待测节点列表（顺序保持用户选择）
+	// IPv6 前置检查：本机无 IPv6 出口时直接给出明确错误，避免静默全失败
+	if ipv6 && !HasIPv6() {
+		emit(StageError, 0, 0, 0, 0, ErrNoIPv6.Error())
+		return nil, ErrNoIPv6
+	}
+
+	// 解析待测节点：支持稳定键 "省|市|运营商"（跨 IPv4/IPv6 通用）或节点 ID。
+	// 该族不存在对应节点时生成占位结果（界面显示 "-"），而不是静默丢弃。
 	var targets []*NodeInfo
+	var missing []NodeInfo
 	if len(nodeIDs) == 0 {
 		n := e.pickNode(ctx, nodes, "")
 		if n == nil {
@@ -538,21 +560,56 @@ func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 
 		targets = append(targets, n)
 	} else {
 		byID := map[string]*NodeInfo{}
+		byKey := map[string]*NodeInfo{}
 		for i := range nodes {
 			byID[nodes[i].ID] = &nodes[i]
+			byKey[nodes[i].Province+"|"+nodes[i].City+"|"+nodes[i].ISP] = &nodes[i]
 		}
-		for _, id := range nodeIDs {
-			if n, ok := byID[id]; ok {
+		for _, ref := range nodeIDs {
+			if strings.Contains(ref, "|") {
+				if n, ok := byKey[ref]; ok {
+					targets = append(targets, n)
+				} else {
+					parts := strings.Split(ref, "|")
+					miss := NodeInfo{ISP: parts[len(parts)-1]}
+					if len(parts) > 0 {
+						miss.Province = parts[0]
+					}
+					if len(parts) > 1 {
+						miss.City = parts[1]
+					}
+					miss.Name = miss.City + miss.ISP
+					missing = append(missing, miss)
+				}
+				continue
+			}
+			if n, ok := byID[ref]; ok {
 				targets = append(targets, n)
 			}
 		}
-		if len(targets) == 0 {
+		if len(targets) == 0 && len(missing) == 0 {
 			emit(StageError, 0, 0, 0, 0, "未找到任何指定节点")
 			return nil, fmt.Errorf("未找到任何指定节点")
 		}
 	}
 
 	var results []TestResult
+	// 该族无对应节点：输出占位行（"-"），不参与测速
+	for _, miss := range missing {
+		r := TestResult{
+			Time:   time.Now().Format("2006-01-02 15:04:05"),
+			Node:   miss,
+			Family: family,
+			Error:  "该城市无 " + family + " 节点",
+		}
+		r.LatencyMS, r.JitterMS = -1, -1
+		r.ICMP = LatencyStat{AvgMS: -1}
+		r.TCP = LatencyStat{AvgMS: -1}
+		results = append(results, r)
+		if onNodeResult != nil {
+			onNodeResult(r)
+		}
+	}
 	total := len(targets)
 	for i, node := range targets {
 		select {
@@ -569,7 +626,20 @@ func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 
 			emit(ev.Stage, ev.Percent, ev.RateMbps, ev.LatencyMS, ev.JitterMS, fmt.Sprintf("[%d/%d] %s", i+1, total, ev.Message))
 		})
 		if err != nil {
-			// 单节点失败继续下一个
+			// 单节点失败：输出占位行（"-"），继续下一个
+			fail := TestResult{
+				Time:   time.Now().Format("2006-01-02 15:04:05"),
+				Node:   *node,
+				Family: family,
+				Error:  err.Error(),
+			}
+			fail.LatencyMS, fail.JitterMS, fail.LossPercent = -1, -1, 100
+			fail.ICMP = LatencyStat{AvgMS: -1, LossPct: 100}
+			fail.TCP = LatencyStat{AvgMS: -1, LossPct: 100}
+			results = append(results, fail)
+			if onNodeResult != nil {
+				onNodeResult(fail)
+			}
 			continue
 		}
 		res.Family = family

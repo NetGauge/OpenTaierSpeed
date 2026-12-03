@@ -67,10 +67,16 @@ func httpGet(raw string, timeout time.Duration) (string, error) {
 func FetchClient(ctx context.Context) (base string, info ClientInfo, err error) {
 	var last error
 	for _, b := range ctrlServers {
-		ch := make(chan struct{ body string; err error }, 1)
+		ch := make(chan struct {
+			body string
+			err  error
+		}, 1)
 		go func(b string) {
 			body, e := httpGet(b+"/dataServer/getIpLocSP.php", 6*time.Second)
-			ch <- struct{ body string; err error }{body, e}
+			ch <- struct {
+				body string
+				err  error
+			}{body, e}
 		}(b)
 		select {
 		case <-ctx.Done():
@@ -88,9 +94,15 @@ func FetchClient(ctx context.Context) (base string, info ClientInfo, err error) 
 			if len(parts) > 1 {
 				var loc []string
 				if json.Unmarshal([]byte(parts[1]), &loc) == nil {
-					if len(loc) > 1 { info.Province = loc[1] }
-					if len(loc) > 2 { info.City = loc[2] }
-					if len(loc) > 4 { info.Oper = loc[4] }
+					if len(loc) > 1 {
+						info.Province = loc[1]
+					}
+					if len(loc) > 2 {
+						info.City = loc[2]
+					}
+					if len(loc) > 4 {
+						info.Oper = loc[4]
+					}
 				}
 			}
 			if info.Oper == "" && len(parts) > 3 {
@@ -108,13 +120,21 @@ func FetchClient(ctx context.Context) (base string, info ClientInfo, err error) 
 // fetchNodes 从控制服务器拉取节点列表（原始协议）
 func fetchNodes(ctx context.Context, base, ip, province, city, oper string, ipv6 bool) ([]NodeInfo, error) {
 	ip6 := "0"
-	if ipv6 { ip6 = "1" }
+	if ipv6 {
+		ip6 = "1"
+	}
 	raw := fmt.Sprintf("%s/dataServer/mobilematch_many.php?ip=%s&network=4&province=%s&city=%s&wifioper=%s&mobileoperid=&ipv6=%s&model=Android&pkg=%s",
 		base, ip, province, city, oper, ip6, pkgName)
-	ch := make(chan struct{ body string; err error }, 1)
+	ch := make(chan struct {
+		body string
+		err  error
+	}, 1)
 	go func() {
 		body, e := httpGet(raw, 10*time.Second)
-		ch <- struct{ body string; err error }{body, e}
+		ch <- struct {
+			body string
+			err  error
+		}{body, e}
 	}()
 	var body string
 	select {

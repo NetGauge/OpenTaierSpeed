@@ -24,7 +24,7 @@ var staticFS embed.FS
 
 // ResultHistory 内存结果历史（带锁保护）
 type ResultHistory struct {
-	mu sync.Mutex
+	mu   sync.Mutex
 	rows []engine.TestResult
 }
 
@@ -138,13 +138,22 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	// 多选节点：node_ids=1,2,3；未传则自动选择
+	// 多选节点：优先 node_keys=省|市|运营商（跨 IPv4/IPv6 稳定），其次 node_ids
 	nodeIDs := []string{}
-	if v := r.URL.Query().Get("node_ids"); v != "" {
+	if v := r.URL.Query().Get("node_keys"); v != "" {
 		for _, p := range strings.Split(v, ",") {
-			p = strings.TrimSpace(p)
-			if p != "" {
+			if p = strings.TrimSpace(p); p != "" {
 				nodeIDs = append(nodeIDs, p)
+			}
+		}
+	}
+	if len(nodeIDs) == 0 {
+		if v := r.URL.Query().Get("node_ids"); v != "" {
+			for _, p := range strings.Split(v, ",") {
+				p = strings.TrimSpace(p)
+				if p != "" {
+					nodeIDs = append(nodeIDs, p)
+				}
 			}
 		}
 	}
