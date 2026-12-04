@@ -31,14 +31,14 @@ jobs:
           CGO_ENABLED: "0"
           GOOS: linux
           GOARCH: amd64
-        run: go build -trimpath -ldflags="-s -w" -o dist/opentaierspeed-linux-amd64 .
+        run: go build -trimpath -ldflags="-s -w -X taierspeedtest/cmd.version=${{ github.ref_name }}" -o dist/opentaierspeed-linux-amd64 .
 
       - name: Build linux/arm64
         env:
           CGO_ENABLED: "0"
           GOOS: linux
           GOARCH: arm64
-        run: go build -trimpath -ldflags="-s -w" -o dist/opentaierspeed-linux-arm64 .
+        run: go build -trimpath -ldflags="-s -w -X taierspeedtest/cmd.version=${{ github.ref_name }}" -o dist/opentaierspeed-linux-arm64 .
 
       - name: Checksums
         run: |
@@ -49,9 +49,34 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
-          name: ${{ github.ref_name }}
+          name: OpenTaierSpeed ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
           generate_release_notes: true
+          body: |
+            ## 亮点
+
+            - **IPv4 / IPv6 双栈测速**：可分别或同时测试，IPv6 与 IPv4 独立出结果
+            - **ICMP + TCP 双 Ping**：同一节点给出两种延迟、抖动与丢包率；TCP 被本地代理短路时自动回退应用层探测
+            - **单线程 / 多线程 / 对照**：两种模式自由组合，结果表按模式动态出列
+            - **多城市批量**：按大区分组选城市，节点顺序轮流测速（严格禁止并发）
+            - **Web 单页**：SSE 实时进度、亮/暗主题、骨架占位、结果一键复制
+            - **CLI 分步交互**：Esc 逐级返回、Ctrl+C 随时退出、单行进度条、CJK 对齐表格
+
+            ## 使用
+
+            ```bash
+            docker run -d --name speedtest --network host -e PORT=8080 \
+              ghcr.io/netgauge/opentaierspeed:${{ github.ref_name }}
+            ```
+
+            浏览器打开 `http://<宿主机IP>:8080`；CLI：`docker exec -it speedtest /app/speedtest cli`。
+
+            `--network host` 用于让容器直接使用宿主机 IPv6 网络栈（IPv6 测速必需）。
+
+            ## 镜像
+
+            - `ghcr.io/netgauge/opentaierspeed:${{ github.ref_name }}`（多架构：linux/amd64、linux/arm64）
+            - 二进制见下方附件（linux/amd64、linux/arm64）与 sha256 校验文件
           files: |
             dist/opentaierspeed-linux-amd64
             dist/opentaierspeed-linux-arm64

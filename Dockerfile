@@ -10,8 +10,11 @@ ENV CGO_ENABLED=0 GOOS=linux GOFLAGS=-mod=readonly \
 COPY go.mod go.sum ./
 RUN go mod download
 
+ARG VERSION=dev
 COPY . .
-RUN go build -trimpath -ldflags="-s -w" -o /out/speedtest .
+RUN go build -trimpath \
+      -ldflags="-s -w -X taierspeedtest/cmd.version=${VERSION}" \
+      -o /out/speedtest .
 
 # ---------- 运行阶段 ----------
 FROM alpine:latest
