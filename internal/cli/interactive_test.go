@@ -60,10 +60,19 @@ func TestExpandKeys(t *testing.T) {
 }
 
 func TestCityHelpers(t *testing.T) {
-	if shortCityName("红河哈尼族彝族自治州") != "红河" {
-		// 当前实现仅去除后缀，汉化名称保留前缀即可
-		if shortCityName("红河哈尼族彝族自治州") == "" {
-			t.Fatal("城市名不能为空")
+	cases := map[string]string{
+		"红河哈尼族彝族自治州": "红河",
+		"大理白族自治州":    "大理",
+		"西双版纳傣族自治州":  "西双版纳",
+		"海西蒙古族藏族自治州": "海西",
+		"怒江傈僳族自治州":   "怒江",
+		"玉树藏族自治州":    "玉树",
+		"兴安盟":        "兴安",
+		"北京市":        "北京",
+	}
+	for in, want := range cases {
+		if got := shortCityName(in); got != want {
+			t.Errorf("shortCityName(%q)=%q want %q", in, got, want)
 		}
 	}
 	if cityTierName("北京") != 0 || cityTierName("上海") != 1 || cityTierName("石家庄") != 2 || cityTierName("包头") != 3 {

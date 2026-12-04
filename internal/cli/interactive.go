@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/term"
+	"golang.org/x/sys/unix"
 
 	"taierspeedtest/internal/engine"
 )
@@ -30,13 +30,35 @@ type input struct {
 
 func newInput(out io.Writer) *input {
 	i := &input{in: bufio.NewReader(os.Stdin), out: out, restore: func() {}}
-	fd := int(os.Stdin.Fd())
-	if term.IsTerminal(fd) {
-		if old, err := term.MakeRaw(fd); err == nil {
-			i.restore = func() { _ = term.Restore(fd, old) }
-		}
+	if restore, ok := makeCbreak(int(os.Stdin.Fd())); ok {
+		i.restore = restore
 	}
 	return i
+}
+
+// makeCbreak 进入 cbreak 模式：关闭行缓冲与回显，但保留输出处理（OPOST/ONLCR），
+// 这样 fmt.Println 的 "\n" 仍会正确回车换行，不会出现整屏阶梯状错位。
+func makeCbreak(fd int) (func(), bool) {
+	if !isTerminalFD(fd) {
+		return nil, false
+	}
+	old, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if err != nil {
+		return nil, false
+	}
+	cur := *old
+	cur.Lflag &^= unix.ICANON | unix.ECHO
+	cur.Cc[unix.VMIN] = 1
+	cur.Cc[unix.VTIME] = 0
+	if err := unix.IoctlSetTermios(fd, unix.TCSETS, &cur); err != nil {
+		return nil, false
+	}
+	return func() { _ = unix.IoctlSetTermios(fd, unix.TCSETS, old) }, true
+}
+
+func isTerminalFD(fd int) bool {
+	_, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	return err == nil
 }
 
 // Close 恢复终端模式（测速开始前调用）
@@ -243,7 +265,7 @@ func (i *input) screenCities(cities []cityEntry) ([]string, error) {
 			n++
 			idx[c.Key] = n
 			ordered = append(ordered, c)
-			fmt.Printf("  %3d) %s", n, padDisplay(shortCityName(c.City), 9))
+			fmt.Printf("  %3d) %s", n, padDisplay(truncateDisplay(shortCityName(c.City), 8), 9))
 			if n%5 == 0 {
 				fmt.Println()
 			}
@@ -534,12 +556,66 @@ func padDisplay(s string, width int) string {
 	return s + strings.Repeat(" ", pad)
 }
 
+// 常见民族名（用于精简“XX族自治州”）
+var ethnicNames = []string{
+	"傈僳", "哈尼", "蒙古", "朝鲜", "土家", "布依", "纳西", "景颇", "阿昌", "普米",
+	"德昂", "独龙", "基诺", "拉祜", "仡佬", "毛南", "仫佬", "撒拉", "东乡", "保安",
+	"裕固", "锡伯", "哈萨克", "柯尔克孜", "塔吉克", "乌孜别克", "俄罗斯", "达斡尔",
+	"鄂温克", "鄂伦春", "赫哲", "门巴", "珞巴", "维吾尔", "白", "傣", "彝", "藏",
+	"回", "壮", "苗", "侗", "瑶", "满", "怒", "佤", "布朗", "水", "京", "畲", "黎",
+	"羌", "土",
+}
+
+// shortCityName 精简城市名：红河哈尼族彝族自治州 → 红河；大理白族自治州 → 大理
 func shortCityName(name string) string {
 	s := strings.TrimSpace(name)
+	if strings.HasSuffix(s, "自治州") {
+		base := strings.TrimSuffix(s, "自治州")
+		for {
+			trimmed := ""
+			for _, e := range ethnicNames {
+				if strings.HasSuffix(base, e+"族") {
+					trimmed = strings.TrimSuffix(base, e+"族")
+					break
+				}
+			}
+			if trimmed == "" || displayWidth(trimmed) < 4 { // 至少保留 2 个汉字
+				break
+			}
+			base = trimmed
+		}
+		if base != "" {
+			return base
+		}
+	}
 	for _, suf := range []string{"特别行政区", "自治州", "自治县", "地区", "盟", "市"} {
 		s = strings.TrimSuffix(s, suf)
 	}
+	if s == "" {
+		return strings.TrimSpace(name)
+	}
 	return s
+}
+
+// truncateDisplay 按终端显示宽度截断
+func truncateDisplay(s string, width int) string {
+	if displayWidth(s) <= width {
+		return s
+	}
+	var b strings.Builder
+	w := 0
+	for _, r := range s {
+		rw := 1
+		if r >= 0x2E80 {
+			rw = 2
+		}
+		if w+rw > width {
+			break
+		}
+		b.WriteRune(r)
+		w += rw
+	}
+	return b.String()
 }
 
 // loadCities 按所选地址族汇总城市（含各城市支持的运营商）
