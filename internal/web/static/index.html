@@ -46,6 +46,8 @@
   .btn-primary{--bs-btn-bg:#4bb394;--bs-btn-border-color:#4bb394;--bs-btn-hover-bg:#3f9c81;--bs-btn-hover-border-color:#3f9c81;--bs-btn-color:#06251c;--bs-btn-hover-color:#06251c}
   .btn-outline-secondary{--bs-btn-color:var(--txt);--bs-btn-border-color:#4a4e63;--bs-btn-hover-bg:#2b2e3d;--bs-btn-hover-border-color:#5b6079;--bs-btn-hover-color:#fff}
   .btn-outline-primary{--bs-btn-color:var(--accent);--bs-btn-border-color:var(--accent);--bs-btn-hover-bg:var(--accent-dim);--bs-btn-hover-border-color:var(--accent);--bs-btn-hover-color:#d6fff3}
+  #resultHead th{white-space:nowrap;font-weight:700}
+  #resultBody td{white-space:nowrap}
   .ph{display:inline-block;width:46px;height:12px;border-radius:4px;
       background:linear-gradient(90deg,#2a2d3a 25%,#3a3e50 37%,#2a2d3a 63%);
       background-size:400% 100%;animation:ph 1.3s ease infinite}
@@ -55,7 +57,7 @@
 </style>
 </head>
 <body>
-<div class="container py-4" style="max-width:1080px">
+<div class="container py-4" style="max-width:1200px">
 
   <div class="d-flex align-items-center mb-3">
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#6fd1b0" stroke-width="2" stroke-linecap="round" class="me-2">
@@ -154,9 +156,9 @@
       <div class="table-responsive">
         <table class="table table-sm table-striped table-hover align-middle mb-0">
           <thead id="resultHead"><tr>
-            <th>节点名称</th><th>运营商</th><th>省份</th><th>网络</th>
-            <th class="text-end">ICMP(ms)</th><th class="text-end">TCPing(ms)</th><th class="text-end">抖动(ms)</th>
-            <th class="text-end">下载(Mbps)</th><th class="text-end">上传(Mbps)</th>
+            <th>节点名称</th><th>运营商</th><th>网络</th>
+            <th class="text-end">ICMP</th><th class="text-end">TCPing</th><th class="text-end">抖动</th>
+            <th class="text-end">下载</th><th class="text-end">上传</th>
           </tr></thead>
           <tbody id="resultBody">
             <tr><td colspan="9" class="text-center text-muted2">暂无测速记录</td></tr>
@@ -475,20 +477,33 @@ let plan = [];            // 本轮计划测试的节点（按测试顺序）
 let resMap = new Map();   // key -> TestResult
 let runMode = 'multi';    // 本轮测速模式
 
-const BASE_HEAD = ['节点名称', '运营商', '省份', '网络', 'ICMP(ms)', 'TCPing(ms)', '抖动(ms)'];
+const BASE_HEAD = ['节点名称', '运营商', '网络', 'ICMP', 'TCPing', '抖动'];
 const RATE_COLS = {
-  single: [['单线程下载(Mbps)', 'single_down_mbps'], ['单线程上传(Mbps)', 'single_up_mbps']],
-  multi:  [['多线程下载(Mbps)', 'multi_down_mbps'],  ['多线程上传(Mbps)', 'multi_up_mbps']],
-  both:   [['单线程下载(Mbps)', 'single_down_mbps'], ['单线程上传(Mbps)', 'single_up_mbps'],
-           ['多线程下载(Mbps)', 'multi_down_mbps'],  ['多线程上传(Mbps)', 'multi_up_mbps']]
+  single: [['单线程下载', 'single_down_mbps'], ['单线程上传', 'single_up_mbps']],
+  multi:  [['多线程下载', 'multi_down_mbps'],  ['多线程上传', 'multi_up_mbps']],
+  both:   [['单线程下载', 'single_down_mbps'], ['单线程上传', 'single_up_mbps'],
+           ['多线程下载', 'multi_down_mbps'],  ['多线程上传', 'multi_up_mbps']]
 };
 
 function cols() { return RATE_COLS[runMode] || RATE_COLS.multi; }
 
 function renderHead() {
-  const ths = BASE_HEAD.map((h, i) => `<th${i >= 4 ? ' class="text-end"' : ''}>${h}</th>`).join('') +
+  const ths = BASE_HEAD.map((h, i) => `<th${i >= 3 ? ' class="text-end"' : ''}>${h}</th>`).join('') +
     cols().map(([h]) => `<th class="text-end">${h}</th>`).join('');
   $('resultHead').innerHTML = `<tr>${ths}</tr>`;
+  fitHead();
+}
+
+// 表头自适应：若出现换行/溢出，在保持加粗的前提下逐步缩小字号
+function fitHead() {
+  const th = $('resultHead');
+  if (!th) return;
+  const wrap = th.closest('.table-responsive');
+  th.style.fontSize = '';
+  for (let size = 14; size >= 10; size -= 0.5) {
+    if (!wrap || th.scrollWidth <= wrap.clientWidth) { th.style.fontSize = size + 'px'; break; }
+    th.style.fontSize = size + 'px';
+  }
 }
 
 function planKey(prov, city, isp, family) {
@@ -521,6 +536,9 @@ function ispBadge(isp) {
 }
 function num(v, d) { return (typeof v === 'number' && v > 0) ? v.toFixed(d) : '-'; }
 function lat(v) { return (typeof v === 'number' && v >= 0) ? v.toFixed(1) : '-'; }
+// 带单位输出（单位放在数值里，表头更短、不换行）
+function ms(v) { return (typeof v === 'number' && v >= 0) ? v.toFixed(1) + ' ms' : '-'; }
+function mbps(v) { return (typeof v === 'number' && v > 0) ? v.toFixed(2) + ' Mbps' : '-'; }
 const PH = '<span class="ph"></span>';
 
 function render() {
@@ -533,15 +551,15 @@ function render() {
   tb.innerHTML = plan.map(item => {
     const r = resMap.get(item.key);
     const head = `<td>${item.name}${r && r.error ? ` <span title="${r.error}" style="cursor:help">⚠</span>` : ''}</td>
-      <td>${ispBadge(item.isp)}</td><td>${item.prov}</td><td>${item.family}</td>`;
+      <td>${ispBadge(item.isp)}</td><td>${item.family}</td>`;
     if (!r) {
       return `<tr>${head}` + ('<td class="text-end">' + PH + '</td>').repeat(3 + cols().length) + '</tr>';
     }
-    const rates = cols().map(([, f]) => `<td class="text-end">${num(r[f], 2)}</td>`).join('');
+    const rates = cols().map(([, f]) => `<td class="text-end">${mbps(r[f])}</td>`).join('');
     return `<tr class="${r.error ? 'text-muted2' : ''}">${head}
-      <td class="text-end">${lat(r.icmp ? r.icmp.avg_ms : -1)}</td>
-      <td class="text-end">${lat(r.tcp ? r.tcp.avg_ms : -1)}</td>
-      <td class="text-end">${num(r.jitter_ms, 1)}</td>
+      <td class="text-end">${ms(r.icmp ? r.icmp.avg_ms : -1)}</td>
+      <td class="text-end">${ms(r.tcp ? r.tcp.avg_ms : -1)}</td>
+      <td class="text-end">${ms(r.jitter_ms)}</td>
       ${rates}
     </tr>`;
   }).join('');
@@ -584,6 +602,7 @@ function start() {
   results = [];
   render();
   setRunning(true);
+  scrollToEl($('statusCard')); // 让用户明确知道测试已开始
 
   const url = `/api/speedtest/stream?node_keys=${encodeURIComponent(ids.join(','))}&families=${fams.join(',')}&mode=${mode}`;
   es = new EventSource(url);
@@ -636,9 +655,8 @@ function start() {
   });
 }
 
-/* ---------- 测速完成后滚动到结果 ---------- */
-function scrollToResults() {
-  const el = $('resultsCard');
+/* ---------- 滚动定位（开始测速 → 实时状态；结束 → 结果） ---------- */
+function scrollToEl(el) {
   if (!el) return;
   const top = el.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0) - 12;
   try {
@@ -646,11 +664,11 @@ function scrollToResults() {
   } catch (_) {
     window.scrollTo(0, top);
   }
-  // 兜底：部分环境不支持平滑滚动
   setTimeout(() => {
     if ((window.scrollY || 0) < top - 4) window.scrollTo(0, top);
   }, 400);
 }
+function scrollToResults() { scrollToEl($('resultsCard')); }
 
 /* ---------- 事件绑定 ---------- */
 $('startBtn').onclick = start;
@@ -660,6 +678,12 @@ $('stopBtn').onclick = () => {
   $('statusMsg').textContent = '已停止';
 };
 $('refreshBtn').onclick = () => loadNodes(true);
+// 窗口尺寸变化时重新适配表头字号
+let fitTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(fitHead, 150);
+});
 $('bsgBtn').onclick = () => {
   // 一键快速开始：清空其他勾选 → 三运营商 + 双网络 + 北上广三城 → 自动开测
   $$('#ispGroup input').forEach(i => {
@@ -726,17 +750,18 @@ $('clearBtn').onclick = async () => {
   try { await fetch('/api/results', { method: 'DELETE' }); } catch (_) {}
 };
 $('copyBtn').onclick = () => {
-  const txt = results.map(r =>
-    [r.node.name, r.node.isp, r.node.province || '-', r.family || 'IPv4',
-     'ICMP ' + lat(r.icmp ? r.icmp.avg_ms : -1) + 'ms',
-     'TCPing ' + lat(r.tcp ? r.tcp.avg_ms : -1) + 'ms',
-     '抖动 ' + num(r.jitter_ms, 1) + 'ms',
-     '↓ ' + num(r.download_mbps, 2) + 'Mbps',
-     '↑ ' + num(r.upload_mbps, 2) + 'Mbps'].join('\t')
-  ).join('\n');
-  navigator.clipboard.writeText(txt).then(() => showBanner('已复制到剪贴板'), () => showBanner('复制失败'));
+  const head = ['节点名称', '运营商', '网络', 'ICMP', 'TCPing', '抖动', ...cols().map(c => c[0])];
+  const lines = [head.join('\t')];
+  plan.forEach(it => {
+    const r = resMap.get(it.key);
+    if (!r) return;
+    const cells = [it.name, it.isp, it.family,
+      ms(r.icmp ? r.icmp.avg_ms : -1), ms(r.tcp ? r.tcp.avg_ms : -1), ms(r.jitter_ms),
+      ...cols().map(([, f]) => mbps(r[f]))];
+    lines.push(cells.join('\t'));
+  });
+  navigator.clipboard.writeText(lines.join('\n')).then(() => showBanner('已复制到剪贴板'), () => showBanner('复制失败'));
 };
-
 // 初始化：浏览器可能恢复上次的表单勾选状态，这里强制复位并与 chip 样式同步
 function resetSelections() {
   $$('#ispGroup input').forEach(i => { i.checked = false; });
