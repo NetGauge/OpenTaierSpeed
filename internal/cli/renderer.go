@@ -45,7 +45,8 @@ func (r *Renderer) PrintNodes(nodes []engine.NodeInfo) {
 		t.AppendRow(table.Row{n.ID, n.Name, n.ISP, n.Province, n.City, n.Addr()})
 	}
 	t.SetStyle(table.StyleRounded)
-	t.Style().Format.Header = text.FormatUpper
+	// 不要 FormatUpper：会把 ms/Mbps 变成 MS/MBPS
+	t.Style().Format.Header = text.FormatDefault
 	t.Render()
 }
 
@@ -105,7 +106,8 @@ func (r *Renderer) PrintResult(res *engine.TestResult) {
 		fmt.Sprintf("%.1f", res.Elapsed),
 	})
 	t.SetStyle(table.StyleRounded)
-	t.Style().Format.Header = text.FormatUpper
+	// 不要 FormatUpper：会把 ms/Mbps 变成 MS/MBPS
+	t.Style().Format.Header = text.FormatDefault
 	t.Render()
 }
 
@@ -123,14 +125,15 @@ func (r *Renderer) PrintResultJSON(res *engine.TestResult) error {
 func (r *Renderer) PrintResults(results []engine.TestResult, mode engine.Mode) {
 	t := table.NewWriter()
 	t.SetOutputMirror(r.Out)
-	head := table.Row{"节点名称", "运营商", "网络", "ICMP(ms)", "TCPing(ms)", "抖动(ms)"}
+	// 表头不带单位，单位统一放在数值里（ms / Mbps，保持正确大小写）
+	head := table.Row{"节点名称", "运营商", "网络", "ICMP", "TCPing", "抖动"}
 	switch mode {
 	case engine.ModeSingle:
-		head = append(head, "单线程下载(Mbps)", "单线程上传(Mbps)")
+		head = append(head, "单线程下载", "单线程上传")
 	case engine.ModeAll:
-		head = append(head, "单线程下载(Mbps)", "单线程上传(Mbps)", "多线程下载(Mbps)", "多线程上传(Mbps)")
+		head = append(head, "单线程下载", "单线程上传", "多线程下载", "多线程上传")
 	default:
-		head = append(head, "多线程下载(Mbps)", "多线程上传(Mbps)")
+		head = append(head, "多线程下载", "多线程上传")
 	}
 	t.AppendHeader(head)
 
@@ -149,7 +152,8 @@ func (r *Renderer) PrintResults(results []engine.TestResult, mode engine.Mode) {
 		t.AppendRow(row)
 	}
 	t.SetStyle(table.StyleRounded)
-	t.Style().Format.Header = text.FormatUpper
+	// 不要 FormatUpper：会把 ms/Mbps 变成 MS/MBPS
+	t.Style().Format.Header = text.FormatDefault
 	t.Render()
 }
 
@@ -164,14 +168,14 @@ func msCell(v float64) string {
 	if v < 0 {
 		return "-"
 	}
-	return fmt.Sprintf("%.1f", v)
+	return fmt.Sprintf("%.1f ms", v)
 }
 
 func mbpsCell(v float64) string {
 	if v <= 0 {
 		return "-"
 	}
-	return fmt.Sprintf("%.2f", v)
+	return fmt.Sprintf("%.2f Mbps", v)
 }
 
 // RunCLITest 执行 CLI 测速（快速模式：自动选节点）
