@@ -63,11 +63,24 @@
   .chip.tier{font-weight:700}
 
   /* 运营商专用配色：与结果表 badge 一致 */
-  .chip.isp-t,.chip.isp-u,.chip.isp-m{color:#fff;border-color:transparent}
-  .chip.isp-t{background:#3d6fd0}.chip.isp-u{background:#c58a35}.chip.isp-m{background:#2f9e6b}
-  .chip.isp-t:not(.on),.chip.isp-u:not(.on),.chip.isp-m:not(.on){opacity:.45}
-  .chip.isp-t .box,.chip.isp-u .box,.chip.isp-m .box{border-color:rgba(255,255,255,.8);background:rgba(255,255,255,.18)}
-  .chip.isp-t input:checked ~ .box,.chip.isp-u input:checked ~ .box,.chip.isp-m input:checked ~ .box{background:#fff;border-color:#fff}
+  /* 运营商：未选中 = 白底 + 品牌色文字/边框；选中 = 品牌色实底 + 白字 */
+  .chip.isp-t{--isp:#3d6fd0}
+  .chip.isp-u{--isp:#c58a35}
+  .chip.isp-m{--isp:#2f9e6b}
+  .chip.isp-t,.chip.isp-u,.chip.isp-m{
+      background:var(--card);border-color:var(--line);color:var(--isp);font-weight:600}
+  .chip.isp-t .box,.chip.isp-u .box,.chip.isp-m .box{
+      border:1.5px solid var(--isp);background:transparent}
+  .chip.isp-t:hover,.chip.isp-u:hover,.chip.isp-m:hover{background:var(--card2);border-color:var(--isp)}
+  .chip.isp-t.on,.chip.isp-u.on,.chip.isp-m.on{
+      background:var(--isp);border-color:var(--isp);color:#fff}
+  .chip.isp-t.on .box,.chip.isp-u.on .box,.chip.isp-m.on .box{
+      background:#fff;border-color:#fff}
+  .chip.isp-t.on .box::after,.chip.isp-u.on .box::after,.chip.isp-m.on .box::after{
+      border-color:var(--isp)}
+  [data-bs-theme="dark"] .chip.isp-t.on .box::after,
+  [data-bs-theme="dark"] .chip.isp-u.on .box::after,
+  [data-bs-theme="dark"] .chip.isp-m.on .box::after{border-color:#0b1220}
 
   .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:2px}
   .dot.t{background:#5b8def}.dot.u{background:#e0a458}.dot.m{background:#5bc98d}
