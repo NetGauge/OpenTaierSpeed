@@ -1,68 +1,124 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-bs-theme="dark">
+<html lang="zh-CN" data-bs-theme="light">
+<script>
+  // 主题需在首帧前确定，避免闪烁；默认亮色
+  (function () {
+    try {
+      var t = localStorage.getItem('ots-theme');
+      document.documentElement.setAttribute('data-bs-theme', t === 'dark' ? 'dark' : 'light');
+    } catch (e) {
+      document.documentElement.setAttribute('data-bs-theme', 'light');
+    }
+  })();
+</script>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenTaierSpeed</title>
 <link rel="stylesheet" href="/static/css/bootstrap.min.css">
 <style>
+  /* ===== 调色板：默认亮色，暗色通过 data-bs-theme="dark" 覆盖 ===== */
   :root{
-    --bg:#111219; --card:#1a1c25; --card2:#21232e; --line:#2f3242;
-    --txt:#e9eaf0; --muted:#a3a6b6; --accent:#6fd1b0; --accent-dim:#2c4c43;
+    --bg:#f5f7fa; --card:#ffffff; --card2:#eef1f6; --panel:#f8fafc;
+    --line:#dce1ea; --txt:#1c2230; --muted:#667085;
+    --accent:#2f9e83; --accent-dim:#e2f4ee;
+    --ph1:#e5e8ee; --ph2:#f3f5f9;
+    --hover:#eaf6f2; --shadow:0 1px 2px rgba(16,24,40,.06);
   }
-  body{background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:.7rem}
+  [data-bs-theme="dark"]{
+    --bg:#111219; --card:#1a1c25; --card2:#21232e; --panel:#161821;
+    --line:#2f3242; --txt:#e9eaf0; --muted:#a3a6b6;
+    --accent:#6fd1b0; --accent-dim:#2c4c43;
+    --ph1:#2a2d3a; --ph2:#3a3e50;
+    --hover:#1e2b36; --shadow:none;
+  }
+
+  body{background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;transition:background .2s,color .2s}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:.7rem;box-shadow:var(--shadow)}
   .card-header{background:var(--card2);border-bottom:1px solid var(--line);color:var(--accent);font-weight:600}
-  .form-check-label{color:var(--txt)}
-  .form-check-input{background-color:#2b2e3d;border-color:#4a4e63}
-  .form-check-input:checked{background-color:var(--accent);border-color:var(--accent)}
-  .form-check-input:focus{border-color:var(--accent);box-shadow:0 0 0 .2rem rgba(111,209,176,.25)}
+  .panel-box{background:var(--panel);border:1px solid var(--line);border-radius:.6rem}
+  .region-box{background:var(--panel);border:1px solid var(--line);max-height:520px;overflow-y:auto}
+
+  .brand{color:var(--accent);font-weight:600}
+  .brand svg{stroke:var(--accent)}
+
   .form-label,.sub{color:var(--muted)}
-  .chip{display:inline-flex;align-items:center;gap:.3rem;background:var(--card2);border:1px solid var(--line);
-        border-radius:999px;padding:.1rem .55rem;margin:0 .3rem .3rem 0;font-size:.82rem;color:var(--txt);cursor:pointer;user-select:none}
-  .chip input{margin:0}
-  .chip.on{background:var(--accent-dim);color:#d6fff3}
+  .text-muted2{color:var(--muted)!important}
+
+  /* ===== 选项 chip ===== */
+  .chip{position:relative;display:inline-flex;align-items:center;gap:.35rem;background:var(--card2);
+        border:1px solid var(--line);border-radius:999px;padding:.12rem .6rem;margin:0 .3rem .3rem 0;
+        font-size:.82rem;color:var(--txt);cursor:pointer;user-select:none;
+        transition:background .12s,border-color .12s,color .12s}
+  .chip:hover{background:var(--hover)}
+  .chip input{position:absolute;opacity:0;width:0;height:0;pointer-events:none}
+  .chip .box{width:14px;height:14px;border-radius:4px;border:1px solid var(--muted);
+             background:var(--card);flex:0 0 auto;position:relative;transition:background .12s,border-color .12s}
+  .chip input:checked ~ .box{background:var(--accent);border-color:var(--accent)}
+  .chip input:checked ~ .box::after{content:"";position:absolute;left:4px;top:.5px;width:4px;height:8px;
+             border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  [data-bs-theme="dark"] .chip input:checked ~ .box::after{border-color:#06251c}
+  .chip input:focus-visible ~ .box{box-shadow:0 0 0 2px rgba(47,158,131,.35)}
+  .chip.on{background:var(--accent-dim);border-color:var(--accent)}
+  .chip.tier{font-weight:700}
+
   /* 运营商专用配色：与结果表 badge 一致 */
-  .chip.isp-t,.chip.isp-u,.chip.isp-m{color:#fff}
-  .chip.isp-t{background:#3d6fd0;border-color:#3d6fd0}
-  .chip.isp-u{background:#c58a35;border-color:#c58a35}
-  .chip.isp-m{background:#2f9e6b;border-color:#2f9e6b}
+  .chip.isp-t,.chip.isp-u,.chip.isp-m{color:#fff;border-color:transparent}
+  .chip.isp-t{background:#3d6fd0}.chip.isp-u{background:#c58a35}.chip.isp-m{background:#2f9e6b}
   .chip.isp-t:not(.on),.chip.isp-u:not(.on),.chip.isp-m:not(.on){opacity:.45}
   .chip.isp-t .box,.chip.isp-u .box,.chip.isp-m .box{border-color:rgba(255,255,255,.8);background:rgba(255,255,255,.18)}
   .chip.isp-t input:checked ~ .box,.chip.isp-u input:checked ~ .box,.chip.isp-m input:checked ~ .box{background:#fff;border-color:#fff}
-  .chip.tier{font-weight:700}
+
   .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:2px}
   .dot.t{background:#5b8def}.dot.u{background:#e0a458}.dot.m{background:#5bc98d}
+
   .region-title{color:var(--accent);font-size:.78rem;letter-spacing:.05em;font-weight:700;margin:.45rem 0 .3rem}
+  .region-pill{background:var(--card2);border:1px solid var(--line);color:var(--muted);font-weight:500;padding:.3rem .55rem}
+  .region-pill:hover{border-color:var(--accent);color:var(--accent)}
+
+  /* ===== 表格：表头与内容水平垂直居中 ===== */
   .table{--bs-table-bg:transparent;--bs-table-color:var(--txt);--bs-table-border-color:var(--line);
-         --bs-table-striped-color:var(--txt);--bs-table-striped-bg:rgba(255,255,255,.025);
-         --bs-table-hover-color:#fff;--bs-table-hover-bg:rgba(111,209,176,.08)}
+         --bs-table-striped-color:var(--txt);--bs-table-striped-bg:rgba(0,0,0,.02);
+         --bs-table-hover-color:var(--txt);--bs-table-hover-bg:var(--hover)}
+  [data-bs-theme="dark"] .table{--bs-table-striped-bg:rgba(255,255,255,.025)}
+  #resultHead th,#resultBody td{white-space:nowrap;text-align:center!important;vertical-align:middle}
+  #resultHead th{font-weight:700}
+
+  /* ===== 其余组件 ===== */
   .metric{font-size:1.55rem;font-weight:600;color:var(--accent)}
   .metric small{font-size:.8rem;color:var(--muted);font-weight:400}
-  .progress{background:#2b2e3d;height:8px}.progress-bar{background:var(--accent)}
+  .progress{background:var(--card2);height:8px}
+  .progress-bar{background:var(--accent)}
   .badge-isp{font-weight:500}
   .bg-isp-t{background:#3d6fd0}.bg-isp-u{background:#c58a35}.bg-isp-m{background:#2f9e6b}
-  .text-muted2{color:var(--muted)!important}
-  .btn-primary{--bs-btn-bg:#4bb394;--bs-btn-border-color:#4bb394;--bs-btn-hover-bg:#3f9c81;--bs-btn-hover-border-color:#3f9c81;--bs-btn-color:#06251c;--bs-btn-hover-color:#06251c}
-  .btn-outline-secondary{--bs-btn-color:var(--txt);--bs-btn-border-color:#4a4e63;--bs-btn-hover-bg:#2b2e3d;--bs-btn-hover-border-color:#5b6079;--bs-btn-hover-color:#fff}
-  .btn-outline-primary{--bs-btn-color:var(--accent);--bs-btn-border-color:var(--accent);--bs-btn-hover-bg:var(--accent-dim);--bs-btn-hover-border-color:var(--accent);--bs-btn-hover-color:#d6fff3}
-  #resultHead th{white-space:nowrap;font-weight:700}
-  #resultBody td{white-space:nowrap}
+
+  .btn-primary{--bs-btn-bg:var(--accent);--bs-btn-border-color:var(--accent);
+      --bs-btn-hover-bg:var(--accent);--bs-btn-hover-border-color:var(--accent);
+      --bs-btn-color:#fff;--bs-btn-hover-color:#fff;--bs-btn-disabled-bg:var(--accent);
+      --bs-btn-disabled-border-color:var(--accent)}
+  .btn-outline-secondary{--bs-btn-color:var(--txt);--bs-btn-border-color:var(--line);
+      --bs-btn-hover-bg:var(--card2);--bs-btn-hover-border-color:var(--muted);--bs-btn-hover-color:var(--txt)}
+  .btn-outline-primary{--bs-btn-color:var(--accent);--bs-btn-border-color:var(--accent);
+      --bs-btn-hover-bg:var(--accent-dim);--bs-btn-hover-border-color:var(--accent);--bs-btn-hover-color:var(--accent)}
+  .btn-danger{--bs-btn-bg:#c0504d;--bs-btn-border-color:#c0504d}
+  #startBtn:disabled{opacity:.45;cursor:not-allowed}
+
   .ph{display:inline-block;width:46px;height:12px;border-radius:4px;
-      background:linear-gradient(90deg,#2a2d3a 25%,#3a3e50 37%,#2a2d3a 63%);
+      background:linear-gradient(90deg,var(--ph1) 25%,var(--ph2) 37%,var(--ph1) 63%);
       background-size:400% 100%;animation:ph 1.3s ease infinite}
   @keyframes ph{0%{background-position:100% 0}100%{background-position:0 0}}
-  .btn-danger{--bs-btn-bg:#c0504d;--bs-btn-border-color:#c0504d}
-  #startBtn:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(.3)}
 </style>
 </head>
 <body>
 <div class="container py-4" style="max-width:1200px">
 
-  <div class="d-flex align-items-center mb-3">
-    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#6fd1b0" stroke-width="2" stroke-linecap="round" class="me-2">
-      <path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-    <h4 class="mb-0" style="color:#6fd1b0;font-weight:600">OpenTaierSpeed</h4>
+  <div class="d-flex align-items-center justify-content-between mb-3">
+    <div class="d-flex align-items-center brand">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" class="me-2">
+        <path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      <h4 class="mb-0 brand">OpenTaierSpeed</h4>
+    </div>
+    <button id="themeBtn" class="btn btn-sm btn-outline-secondary" title="切换亮色/暗色">暗色</button>
   </div>
 
   <!-- 控制区 -->
@@ -107,14 +163,13 @@
               </span>
             </div>
             <div id="regionNav" class="d-flex flex-wrap gap-1 mb-1"></div>
-            <div id="regionGroup" class="border rounded p-2"
-                 style="max-height:520px;overflow-y:auto;background:#161821;border-color:#2f3242!important">
+            <div id="regionGroup" class="region-box rounded p-2">
               <div class="sub small p-2">加载中…</div>
             </div>
           </div>
         </div>
         <div class="col-lg-4 d-flex flex-column">
-          <div class="p-3 rounded mb-2" style="background:#161821;border:1px solid #2f3242">
+          <div class="panel-box p-3 mb-2">
             <div class="sub small">已选节点</div>
             <div class="metric" id="selCount">0</div>
             <div class="sub small" id="selDetail">—</div>
@@ -224,6 +279,18 @@ let NODES = { ipv4: [], ipv6: [] };
 let LOADING = false;
 let es = null;
 let results = [];
+
+/* ---------- 亮/暗主题 ---------- */
+function applyTheme(t, persist) {
+  const theme = t === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-bs-theme', theme);
+  const btn = $('themeBtn');
+  if (btn) btn.textContent = theme === 'dark' ? '亮色' : '暗色';
+  if (persist) {
+    try { localStorage.setItem('ots-theme', theme); } catch (e) {}
+  }
+  fitHead();
+}
 
 /* ---------- 运行环境探测 ---------- */
 async function checkHealth() {
@@ -391,8 +458,7 @@ function renderRegions() {
       const dots = ['电信', '联通', '移动'].map(i =>
         e.isps.has(i) ? `<span class="dot ${i === '电信' ? 't' : i === '联通' ? 'u' : 'm'}"></span>` : '').join('');
       label.innerHTML = `<input class="opt city-check" type="checkbox" value="${key}" data-key="${key}"${prevSel[key] ? ' checked' : ''}>` +
-        `<span class="box"></span>${shortCity(e.city)}<span style="margin-left:3px">${dots}</span>` +
-        `<span class="text-muted2" style="font-size:.75rem">${e.count}</span>`;
+        `<span class="box"></span>${shortCity(e.city)}<span style="margin-left:3px">${dots}</span>`;
       row.appendChild(label);
     }
     box.appendChild(row);
@@ -406,8 +472,7 @@ function renderRegions() {
   order.filter(r => regions[r]).forEach(reg => {
     const a = document.createElement('a');
     a.href = '#';
-    a.className = 'badge text-decoration-none';
-    a.style.cssText = 'background:#21232e;border:1px solid #2f3242;color:#a3a6b6;font-weight:500;padding:.3rem .55rem';
+    a.className = 'badge text-decoration-none region-pill';
     a.textContent = reg + ' ' + regions[reg].length;
     a.onclick = (ev) => {
       ev.preventDefault();
@@ -772,6 +837,13 @@ function resetSelections() {
     if (inp) chip.classList.toggle('on', inp.checked);
   });
 }
+const urlTheme = new URLSearchParams(location.search).get('theme');
+applyTheme(urlTheme || localStorage.getItem('ots-theme') || 'light', !!urlTheme);
+$('themeBtn').onclick = () => {
+  const cur = document.documentElement.getAttribute('data-bs-theme');
+  applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+};
+
 resetSelections();
 renderHead();
 render();
