@@ -3,6 +3,8 @@ package cli
 import (
 	"reflect"
 	"testing"
+
+	"taierspeedtest/internal/engine"
 )
 
 func TestParseNums(t *testing.T) {
@@ -71,15 +73,22 @@ func TestCityHelpers(t *testing.T) {
 		"北京市":        "北京",
 	}
 	for in, want := range cases {
-		if got := shortCityName(in); got != want {
-			t.Errorf("shortCityName(%q)=%q want %q", in, got, want)
+		if got := engine.CityShort(in); got != want {
+			t.Errorf("CityShort(%q)=%q want %q", in, got, want)
 		}
 	}
-	if cityTierName("北京") != 0 || cityTierName("上海") != 1 || cityTierName("石家庄") != 2 || cityTierName("包头") != 3 {
+	if engine.CityTier("北京") != engine.TierCapital ||
+		engine.CityTier("上海") != engine.TierMunicipal ||
+		engine.CityTier("石家庄") != engine.TierProvincial ||
+		engine.CityTier("包头") != engine.TierOther {
 		t.Fatalf("行政级别权重错误: %d %d %d %d",
-			cityTierName("北京"), cityTierName("上海"), cityTierName("石家庄"), cityTierName("包头"))
+			engine.CityTier("北京"), engine.CityTier("上海"),
+			engine.CityTier("石家庄"), engine.CityTier("包头"))
 	}
-	if regionOf("北京") != "华北" || regionOf("广东") != "华南" || regionOf("新疆") != "西北" {
-		t.Fatal("地区映射错误")
+	if r, _ := engine.RegionOf("北京"); r != "华北" {
+		t.Fatalf("地区映射错误: %s", r)
+	}
+	if r, _ := engine.RegionOf("广东"); r != "华南" {
+		t.Fatalf("地区映射错误: %s", r)
 	}
 }

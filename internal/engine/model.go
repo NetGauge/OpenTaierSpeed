@@ -19,6 +19,12 @@ type NodeInfo struct {
 	HostIP   string `json:"host_ip"`  // 测速服务器 IP
 	Port     int    `json:"port"`     // 测速服务器端口
 	PName    string `json:"pname"`    // 节点展示名
+
+	// 由引擎计算，供 CLI / Web 统一排序与展示
+	CityShort string `json:"city_short"` // 精简城市名（自治州去民族后缀等）
+	Tier      int    `json:"tier"`       // 0 首都 / 1 直辖市 / 2 省会 / 3 其他
+	Region    string `json:"region"`     // 所属大区
+	RegionIdx int    `json:"region_idx"` // 大区顺序索引
 }
 
 // Addr 测速服务器 host:port

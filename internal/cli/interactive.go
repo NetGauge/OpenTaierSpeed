@@ -226,53 +226,67 @@ func (i *input) screenMode() (engine.Mode, error) {
 	}
 }
 
-// cityEntry 城市条目
+// cityEntry 城市条目（派生字段全部来自引擎，保证与 Web 一致）
 type cityEntry struct {
-	Key   string // 省|市
-	Prov  string
-	City  string
-	ISPs  map[string]bool
-	Count int
+	Key       string // 省|市
+	Prov      string
+	City      string
+	Short     string // 精简城市名
+	Tier      int
+	Region    string
+	RegionIdx int
+	Pinyin    string
+	ISPs      map[string]bool
+	Count     int
 }
 
 // screenCities 展示按地区分组的城市编号列表，返回所选城市 Key
-func (i *input) screenCities(cities []cityEntry) ([]string, error) {
+func (i *input) screenCities(cities []cityEntry, colorize bool) ([]string, error) {
 	byRegion := map[string][]cityEntry{}
+	var order []string
+	seenRegion := map[string]bool{}
 	for _, c := range cities {
-		reg := regionOf(c.Prov)
+		reg := c.Region
+		if !seenRegion[reg] {
+			seenRegion[reg] = true
+			order = append(order, reg)
+		}
 		byRegion[reg] = append(byRegion[reg], c)
 	}
-	// 编号：按地区顺序，组内按行政级别 + 名称
+	sort.Slice(order, func(a, b int) bool {
+		return regionIndex(order[a]) < regionIndex(order[b])
+	})
+
 	idx := map[string]int{}
 	n := 0
 	fmt.Println()
-	fmt.Println("  城市列表")
-	var ordered []cityEntry
-	for _, reg := range regionOrder {
+	fmt.Println("  城市列表（加粗=首都/直辖市/省会）")
+	for _, reg := range order {
 		arr := byRegion[reg]
-		if len(arr) == 0 {
-			continue
-		}
-		sort.Slice(arr, func(a, b int) bool {
-			ta, tb := cityTierName(arr[a].City), cityTierName(arr[b].City)
-			if ta != tb {
-				return ta < tb
+		sort.SliceStable(arr, func(a, b int) bool {
+			if arr[a].Tier != arr[b].Tier {
+				return arr[a].Tier < arr[b].Tier
 			}
-			return arr[a].City < arr[b].City
+			if arr[a].Pinyin != arr[b].Pinyin {
+				return arr[a].Pinyin < arr[b].Pinyin
+			}
+			return arr[a].Short < arr[b].Short
 		})
 		fmt.Printf("\n  【%s】\n", reg)
 		for _, c := range arr {
 			n++
 			idx[c.Key] = n
-			ordered = append(ordered, c)
-			fmt.Printf("  %3d) %s", n, padDisplay(truncateDisplay(shortCityName(c.City), 8), 9))
+			txt := padDisplay(truncateDisplay(c.Short, 8), 9)
+			if colorize && c.Tier <= engine.TierProvincial {
+				txt = "\033[1;96m" + txt + "\033[0m"
+			}
+			fmt.Printf("  %3d) %s", n, txt)
 			if n%5 == 0 {
 				fmt.Println()
 			}
 		}
 		fmt.Println()
 	}
-	_ = ordered
 
 	for {
 		fmt.Println()
@@ -310,6 +324,58 @@ func (i *input) screenCities(cities []cityEntry) ([]string, error) {
 		}
 		return keys, nil
 	}
+}
+
+// displayWidth 计算终端显示宽度（CJK 记 2 列）
+func displayWidth(s string) int {
+	w := 0
+	for _, r := range s {
+		if r >= 0x2E80 {
+			w += 2
+		} else {
+			w++
+		}
+	}
+	return w
+}
+
+// padDisplay 按显示宽度左对齐补空格
+func padDisplay(s string, width int) string {
+	pad := width - displayWidth(s)
+	if pad < 0 {
+		pad = 0
+	}
+	return s + strings.Repeat(" ", pad)
+}
+
+// truncateDisplay 按终端显示宽度截断
+func truncateDisplay(s string, width int) string {
+	if displayWidth(s) <= width {
+		return s
+	}
+	var b strings.Builder
+	w := 0
+	for _, r := range s {
+		rw := 1
+		if r >= 0x2E80 {
+			rw = 2
+		}
+		if w+rw > width {
+			break
+		}
+		b.WriteRune(r)
+		w += rw
+	}
+	return b.String()
+}
+
+func regionIndex(reg string) int {
+	for i, r := range engine.RegionOrder() {
+		if r == reg {
+			return i
+		}
+	}
+	return 99
 }
 
 // ---------- 主流程 ----------
@@ -390,7 +456,7 @@ func manualFlow(ctx context.Context, eng engine.Engine, r *Renderer, in *input) 
 			if err != nil {
 				return err
 			}
-			keys, err := in.screenCities(cities)
+			keys, err := in.screenCities(cities, r.IsTTY)
 			if err != nil {
 				if errors.Is(err, errBack) {
 					stage = 2
@@ -505,132 +571,7 @@ func modeLabel(m engine.Mode) string {
 
 // ---------- 城市数据 ----------
 
-var regionOrder = []string{"华北", "东北", "华东", "华中", "华南", "西南", "西北", "其他"}
-
-var provRegion = map[string]string{
-	"北京": "华北", "天津": "华北", "河北": "华北", "山西": "华北", "内蒙古": "华北",
-	"辽宁": "东北", "吉林": "东北", "黑龙江": "东北",
-	"上海": "华东", "江苏": "华东", "浙江": "华东", "安徽": "华东", "福建": "华东", "江西": "华东", "山东": "华东",
-	"河南": "华中", "湖北": "华中", "湖南": "华中",
-	"广东": "华南", "广西": "华南", "海南": "华南", "香港": "华南", "澳门": "华南", "台湾": "华南",
-	"重庆": "西南", "四川": "西南", "贵州": "西南", "云南": "西南", "西藏": "西南",
-	"陕西": "西北", "甘肃": "西北", "青海": "西北", "宁夏": "西北", "新疆": "西北",
-}
-
-func regionOf(prov string) string {
-	if r, ok := provRegion[prov]; ok {
-		return r
-	}
-	return "其他"
-}
-
-var capitals = map[string]bool{
-	"石家庄": true, "太原": true, "呼和浩特": true, "沈阳": true, "长春": true, "哈尔滨": true,
-	"南京": true, "杭州": true, "合肥": true, "福州": true, "南昌": true, "济南": true,
-	"郑州": true, "武汉": true, "长沙": true, "广州": true, "南宁": true, "海口": true,
-	"成都": true, "贵阳": true, "昆明": true, "拉萨": true, "西安": true, "兰州": true,
-	"西宁": true, "银川": true, "乌鲁木齐": true, "台北": true, "香港": true, "澳门": true,
-}
-
-func cityTierName(city string) int {
-	c := shortCityName(city)
-	switch c {
-	case "北京":
-		return 0
-	case "上海", "天津", "重庆":
-		return 1
-	}
-	if capitals[c] {
-		return 2
-	}
-	return 3
-}
-
-// displayWidth 计算终端显示宽度（CJK 记 2 列）
-func displayWidth(s string) int {
-	w := 0
-	for _, r := range s {
-		if r >= 0x2E80 {
-			w += 2
-		} else {
-			w++
-		}
-	}
-	return w
-}
-
-// padDisplay 按显示宽度左对齐补空格
-func padDisplay(s string, width int) string {
-	pad := width - displayWidth(s)
-	if pad < 0 {
-		pad = 0
-	}
-	return s + strings.Repeat(" ", pad)
-}
-
-// 常见民族名（用于精简“XX族自治州”）
-var ethnicNames = []string{
-	"傈僳", "哈尼", "蒙古", "朝鲜", "土家", "布依", "纳西", "景颇", "阿昌", "普米",
-	"德昂", "独龙", "基诺", "拉祜", "仡佬", "毛南", "仫佬", "撒拉", "东乡", "保安",
-	"裕固", "锡伯", "哈萨克", "柯尔克孜", "塔吉克", "乌孜别克", "俄罗斯", "达斡尔",
-	"鄂温克", "鄂伦春", "赫哲", "门巴", "珞巴", "维吾尔", "白", "傣", "彝", "藏",
-	"回", "壮", "苗", "侗", "瑶", "满", "怒", "佤", "布朗", "水", "京", "畲", "黎",
-	"羌", "土",
-}
-
-// shortCityName 精简城市名：红河哈尼族彝族自治州 → 红河；大理白族自治州 → 大理
-func shortCityName(name string) string {
-	s := strings.TrimSpace(name)
-	if strings.HasSuffix(s, "自治州") {
-		base := strings.TrimSuffix(s, "自治州")
-		for {
-			trimmed := ""
-			for _, e := range ethnicNames {
-				if strings.HasSuffix(base, e+"族") {
-					trimmed = strings.TrimSuffix(base, e+"族")
-					break
-				}
-			}
-			if trimmed == "" || displayWidth(trimmed) < 4 { // 至少保留 2 个汉字
-				break
-			}
-			base = trimmed
-		}
-		if base != "" {
-			return base
-		}
-	}
-	for _, suf := range []string{"特别行政区", "自治州", "自治县", "地区", "盟", "市"} {
-		s = strings.TrimSuffix(s, suf)
-	}
-	if s == "" {
-		return strings.TrimSpace(name)
-	}
-	return s
-}
-
-// truncateDisplay 按终端显示宽度截断
-func truncateDisplay(s string, width int) string {
-	if displayWidth(s) <= width {
-		return s
-	}
-	var b strings.Builder
-	w := 0
-	for _, r := range s {
-		rw := 1
-		if r >= 0x2E80 {
-			rw = 2
-		}
-		if w+rw > width {
-			break
-		}
-		b.WriteRune(r)
-		w += rw
-	}
-	return b.String()
-}
-
-// loadCities 按所选地址族汇总城市（含各城市支持的运营商）
+// loadCities 按所选地址族汇总城市（派生字段直接用引擎计算结果）
 func loadCities(ctx context.Context, eng engine.Engine, fams []string) ([]cityEntry, error) {
 	ipv6 := len(fams) == 1 && fams[0] == "6"
 	fmt.Println("\n  正在获取节点列表…")
@@ -648,20 +589,34 @@ func loadCities(ctx context.Context, eng engine.Engine, fams []string) ([]cityEn
 		key := n.Province + "|" + city
 		e := seen[key]
 		if e == nil {
-			e = &cityEntry{Key: key, Prov: n.Province, City: city, ISPs: map[string]bool{}}
+			e = &cityEntry{
+				Key: key, Prov: n.Province, City: city,
+				Short: n.CityShort, Tier: n.Tier, Region: n.Region, RegionIdx: n.RegionIdx,
+				Pinyin: engine.CityPinyin(city), ISPs: map[string]bool{},
+			}
 			seen[key] = e
 			out = append(out, *e)
 		}
 		e.ISPs[n.ISP] = true
 		e.Count++
 	}
-	// 指针与切片副本同步
 	for i := range out {
 		if e := seen[out[i].Key]; e != nil {
 			out[i] = *e
 		}
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a].Key < out[b].Key })
+	sort.SliceStable(out, func(a, b int) bool {
+		if out[a].RegionIdx != out[b].RegionIdx {
+			return out[a].RegionIdx < out[b].RegionIdx
+		}
+		if out[a].Tier != out[b].Tier {
+			return out[a].Tier < out[b].Tier
+		}
+		if out[a].Pinyin != out[b].Pinyin {
+			return out[a].Pinyin < out[b].Pinyin
+		}
+		return out[a].Short < out[b].Short
+	})
 	return out, nil
 }
 

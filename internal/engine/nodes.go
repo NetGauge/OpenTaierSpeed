@@ -285,11 +285,34 @@ func (e *taierEngine) fetchAllNodes(ctx context.Context, ip string, ipv6 bool) (
 	if len(all) == 0 {
 		return nil, fmt.Errorf("未获取到可用节点")
 	}
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].Province != all[j].Province {
-			return all[i].Province < all[j].Province
+	// 计算展示/排序用的派生字段
+	for i := range all {
+		city := all[i].City
+		if city == "" {
+			city = all[i].Province
 		}
-		// 运营商固定顺序：电信 → 联通 → 移动（与界面选项顺序一致）
+		all[i].CityShort = CityShort(city)
+		all[i].Tier = CityTier(city)
+		all[i].Region, all[i].RegionIdx = RegionOf(all[i].Province)
+	}
+
+	// 排序：大区 → 行政级别（首都/直辖市/省会/其他） → 城市拼音 → 城市名 → 运营商
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].RegionIdx != all[j].RegionIdx {
+			return all[i].RegionIdx < all[j].RegionIdx
+		}
+		if all[i].Tier != all[j].Tier {
+			return all[i].Tier < all[j].Tier
+		}
+		pi, pj := CityPinyin(all[i].City), CityPinyin(all[j].City)
+		if pi != pj {
+			return pi < pj
+		}
+		ci := all[i].CityShort
+		cj := all[j].CityShort
+		if ci != cj {
+			return ci < cj
+		}
 		if ri, rj := ispRank(all[i].ISP), ispRank(all[j].ISP); ri != rj {
 			return ri < rj
 		}

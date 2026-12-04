@@ -239,51 +239,9 @@
 const $ = id => document.getElementById(id);
 const $$ = sel => Array.from(document.querySelectorAll(sel));
 
-const REGIONS = {
-  '华北': ['北京','天津','河北','山西','内蒙古'],
-  '东北': ['辽宁','吉林','黑龙江'],
-  '华东': ['上海','江苏','浙江','安徽','福建','江西','山东'],
-  '华中': ['河南','湖北','湖南'],
-  '华南': ['广东','广西','海南','香港','澳门','台湾'],
-  '西南': ['重庆','四川','贵州','云南','西藏'],
-  '西北': ['陕西','甘肃','青海','宁夏','新疆']
-};
-const PROV2REGION = {};
-for (const [reg, provs] of Object.entries(REGIONS)) provs.forEach(p => PROV2REGION[p] = reg);
-
-// 城市排序权重：首都 0 < 直辖市 1 < 省会/首府 2 < 其他 3；同权重按首字拼音
-const MUNI_RANK = { '北京': 0, '上海': 1, '天津': 1, '重庆': 1 };
-const PROVINCIAL_CAPITALS = new Set([
-  '石家庄','太原','呼和浩特','沈阳','长春','哈尔滨','南京','杭州','合肥','福州',
-  '南昌','济南','郑州','武汉','长沙','广州','南宁','海口','成都','贵阳','昆明',
-  '拉萨','西安','兰州','西宁','银川','乌鲁木齐','台北','香港','澳门'
-]);
-
-// 自治州/盟/地区 名称精简// 自治州/盟/地区 名称精简：红河哈尼族彝族自治州 -> 红河
-function cityTier(name) {
-  const c = shortCity(name);
-  if (Object.prototype.hasOwnProperty.call(MUNI_RANK, c)) return MUNI_RANK[c];
-  if (PROVINCIAL_CAPITALS.has(c)) return 2;
-  return 3;
-}
-
-// 首字拼音表（Chromium/多数 ICU 构建不带拼音排序，故内置）
-const PINYIN = {'七':'qi','三':'san','上':'shang','东':'dong','中':'zhong','临':'lin','丹':'dan','丽':'li','乌':'wu','九':'jiu','伊':'yi','佳':'jia','保':'bao','信':'xin','六':'liu','兰':'lan','兴':'xing','包':'bao','北':'bei','十':'shi','南':'nan','厦':'xia','双':'shuang','台':'tai','合':'he','吉':'ji','周':'zhou','呼':'hu','哈':'ha','商':'shang','嘉':'jia','大':'da','天':'tian','太':'tai','威':'wei','娄':'lou','宁':'ning','安':'an','定':'ding','宜':'yi','宣':'xuan','宿':'su','山':'shan','岳':'yue','巴':'ba','平':'ping','广':'guang','庆':'qing','延':'yan','开':'kai','张':'zhang','怀':'huai','成':'cheng','扬':'yang','抚':'fu','拉':'la','揭':'jie','新':'xin','无':'wu','日':'ri','昆':'kun','昌':'chang','昭':'zhao','普':'pu','景':'jing','朝':'chao','本':'ben','杭':'hang','松':'song','林':'lin','果':'guo','枣':'zao','株':'zhu','格':'ge','武':'wu','江':'jiang','池':'chi','沈':'shen','泰':'tai','泸':'lu','洛':'luo','济':'ji','海':'hai','淄':'zi','淮':'huai','深':'shen','温':'wen','湖':'hu','湛':'zhan','滁':'chu','滨':'bin','漳':'zhang','潍':'wei','潜':'qian','焦':'jiao','牡':'mu','玉':'yu','白':'bai','益':'yi','盐':'yan','盘':'pan','石':'shi','福':'fu','绍':'shao','聊':'liao','舟':'zhou','茂':'mao','荆':'jing','莆':'pu','菏':'he','营':'ying','葫':'hu','衡':'heng','衢':'qu','襄':'xiang','西':'xi','许':'xu','贵':'gui','赣':'gan','赤':'chi','辽':'liao','通':'tong','那':'na','邵':'shao','郑':'zheng','郴':'chen','鄂':'e','酒':'jiu','重':'chong','金':'jin','铁':'tie','铜':'tong','银':'yin','锦':'jin','长':'chang','阜':'fu','阳':'yang','阿':'a','陇':'long','随':'sui','鞍':'an','马':'ma','驻':'zhu','鸡':'ji','鹤':'he','鹰':'ying','黄':'huang','黑':'hei','齐':'qi','龙':'long'};
-
-function cityPinyin(name) {
-  const c = shortCity(name);
-  if (!c) return '';
-  return PINYIN[c[0]] || 'zzzz';
-}
-
-function shortCity(name) {
-  if (!name) return '';
-  let s = String(name);
-  s = s.replace(/([^省市区县]{1,5}族)+自治州$/, '');
-  s = s.replace(/自治州$|自治县$|地区$|盟$|市$/,'');
-  return s || String(name);
-}
-
+// 排序与名称精简全部由后端引擎计算（region / region_idx / city_short / tier），
+// 前端只负责按后端给定顺序分组渲染，保证与 CLI 完全一致。
+function cityShort(n) { return n.city_short || (n.city || n.province); }
 let NODES = { ipv4: [], ipv6: [] };
 let citySel = new Set();   // 城市选择（省|市），跨运营商/网络切换保留
 let LOADING = false;
@@ -406,38 +364,42 @@ function renderRegions() {
     return;
   }
 
-  // 按 省|市 聚合
-  const cityMap = new Map(); // key -> {prov, city, isps:Set, count}
+  // 按 省|市 聚合（保持后端已排好的顺序）
+  const cityMap = new Map(); // key -> entry
   for (const n of list) {
     const city = n.city || n.province;
     const key = n.province + '|' + city;
     let e = cityMap.get(key);
-    if (!e) { e = { prov: n.province, city, isps: new Set(), count: 0 }; cityMap.set(key, e); }
+    if (!e) {
+      e = {
+        prov: n.province, city, key,
+        short: cityShort(n),
+        tier: typeof n.tier === 'number' ? n.tier : 3,
+        region: n.region || '其他',
+        regionIdx: typeof n.region_idx === 'number' ? n.region_idx : 99,
+        isps: new Set(), count: 0
+      };
+      cityMap.set(key, e);
+    }
     e.isps.add(n.isp);
     e.count++;
   }
 
-  // 按地区分组
-  const regions = {};
+  // 按大区分组（保持后端顺序）
+  const regions = new Map();
   for (const e of cityMap.values()) {
-    const reg = PROV2REGION[e.prov] || '其他';
-    (regions[reg] = regions[reg] || []).push(e);
+    if (!regions.has(e.region)) regions.set(e.region, []);
+    regions.get(e.region).push(e);
   }
+  const order = [...regions.keys()].sort((a, b) => {
+    const ia = Math.min(...regions.get(a).map(x => x.regionIdx));
+    const ib = Math.min(...regions.get(b).map(x => x.regionIdx));
+    return ia - ib;
+  });
 
-  const order = Object.keys(REGIONS).concat('其他');
   let totalCities = 0;
   for (const reg of order) {
-    const arr = regions[reg];
-    if (!arr) continue;
-    arr.sort((a, b) => {
-      const ta = cityTier(a.city), tb = cityTier(b.city);
-      if (ta !== tb) return ta - tb;          // 首都 → 直辖市 → 省会 → 其他
-      const pa = cityPinyin(a.city), pb = cityPinyin(b.city);
-      if (pa !== pb) return pa < pb ? -1 : 1;
-      // 拼音相同按城市名稳定排序
-      const ca = shortCity(a.city), cb = shortCity(b.city);
-      return ca < cb ? -1 : ca > cb ? 1 : 0;
-    });
+    const arr = regions.get(reg);
     totalCities += arr.length;
 
     const box = document.createElement('div');
@@ -453,7 +415,7 @@ function renderRegions() {
     title.querySelector('a').onclick = (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      const boxes = arr.map(e => document.querySelector(`.city-check[data-key="${cssEsc(e.prov + '|' + e.city)}"]`)).filter(Boolean);
+      const boxes = arr.map(e => document.querySelector(`.city-check[data-key="${cssEsc(e.key)}"]`)).filter(Boolean);
       const allOn = boxes.length > 0 && boxes.every(b => b.checked);
       boxes.forEach(b => {
         b.checked = !allOn;
@@ -463,14 +425,13 @@ function renderRegions() {
       updateCount();
     };
     for (const e of arr) {
-      const key = e.prov + '|' + e.city;
       const label = document.createElement('label');
-      label.className = 'chip' + (citySel.has(key) ? ' on' : '') + (cityTier(e.city) <= 2 ? ' tier' : '');
-      label.title = `${e.prov} · ${shortCity(e.city)}：${[...e.isps].join('/')} 共 ${e.count} 个节点`;
+      label.className = 'chip' + (citySel.has(e.key) ? ' on' : '') + (e.tier <= 2 ? ' tier' : '');
+      label.title = `${e.prov} · ${e.short}：${[...e.isps].join('/')} 共 ${e.count} 个节点`;
       const dots = ['电信', '联通', '移动'].map(i =>
         e.isps.has(i) ? `<span class="dot ${i === '电信' ? 't' : i === '联通' ? 'u' : 'm'}"></span>` : '').join('');
-      label.innerHTML = `<input class="opt city-check" type="checkbox" value="${key}" data-key="${key}"${citySel.has(key) ? ' checked' : ''}>` +
-        `<span class="box"></span>${shortCity(e.city)}<span style="margin-left:3px">${dots}</span>`;
+      label.innerHTML = `<input class="opt city-check" type="checkbox" value="${e.key}" data-key="${e.key}"${citySel.has(e.key) ? ' checked' : ''}>` +
+        `<span class="box"></span>${e.short}<span style="margin-left:3px">${dots}</span>`;
       row.appendChild(label);
     }
     box.appendChild(row);
@@ -771,7 +732,7 @@ $('bsgBtn').onclick = () => {
   citySel.clear();
   renderRegions();               // 依据当前网络重建城市列表
   $$('.city-check').forEach(cb => {
-    const city = shortCity(cb.value.split('|')[1] || '');
+    const city = (cb.value.split('|')[1] || '').trim();
     const on = ['北京', '上海', '广州'].includes(city);
     cb.checked = on;
     if (on) citySel.add(cb.dataset.key);
