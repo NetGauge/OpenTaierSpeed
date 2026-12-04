@@ -86,8 +86,6 @@
   .dot.t{background:#5b8def}.dot.u{background:#e0a458}.dot.m{background:#5bc98d}
 
   .region-title{color:var(--accent);font-size:.78rem;letter-spacing:.05em;font-weight:700;margin:.45rem 0 .3rem}
-  .region-pill{background:var(--card2);border:1px solid var(--line);color:var(--muted);font-weight:500;padding:.3rem .55rem}
-  .region-pill:hover{border-color:var(--accent);color:var(--accent)}
 
   /* ===== 表格：表头与内容水平垂直居中 ===== */
   .table{--bs-table-bg:transparent;--bs-table-color:var(--txt);--bs-table-border-color:var(--line);
@@ -174,7 +172,6 @@
                 <a href="#" class="text-decoration-none" id="clearSelBtn" style="color:#a3a6b6">清空</a>
               </span>
             </div>
-            <div id="regionNav" class="d-flex flex-wrap gap-1 mb-1"></div>
             <div id="regionGroup" class="region-box rounded p-2">
               <div class="sub small p-2">加载中…</div>
             </div>
@@ -444,12 +441,11 @@ function renderRegions() {
     totalCities += arr.length;
 
     const box = document.createElement('div');
-    box.id = 'region-' + ['华北','东北','华东','华中','华南','西南','西北'].indexOf(reg);
     const title = document.createElement('div');
     title.className = 'region-title d-flex align-items-center';
     title.innerHTML = `<span>${reg}</span>` +
       `<span class="text-muted2 ms-1" style="font-weight:400;font-size:.72rem">${arr.length} 城市</span>` +
-      `<a href="#" class="ms-2 text-decoration-none" style="font-size:.72rem;font-weight:400;color:#6fd1b0">整组选/取消</a>`;
+      `<a href="#" class="ms-2 text-decoration-none" style="font-size:.72rem;font-weight:400;color:var(--accent)">整组选/取消</a>`;
     box.appendChild(title);
 
     const row = document.createElement('div');
@@ -482,23 +478,6 @@ function renderRegions() {
   }
   $('cityStat').textContent = `共 ${totalCities} 个城市`;
 
-  // 地区快速跳转
-  const nav = $('regionNav');
-  nav.innerHTML = '';
-  order.filter(r => regions[r]).forEach(reg => {
-    const a = document.createElement('a');
-    a.href = '#';
-    a.className = 'badge text-decoration-none region-pill';
-    a.textContent = reg + ' ' + regions[reg].length;
-    a.onclick = (ev) => {
-      ev.preventDefault();
-      const idx = ['华北','东北','华东','华中','华南','西南','西北'].indexOf(reg);
-      const el = document.getElementById('region-' + idx);
-      if (!el) return;
-      el.scrollIntoView({ block: 'start' });
-    };
-    nav.appendChild(a);
-  });
   $$('.city-check').forEach(cb => {
     cb.addEventListener('change', () => {
       if (cb.checked) citySel.add(cb.dataset.key);
