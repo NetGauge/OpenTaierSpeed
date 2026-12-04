@@ -14,6 +14,24 @@
 - **CLI 分步交互**：Esc 逐级返回、Ctrl+C 随时退出，进度条实时刷新，结果表 CJK 对齐
 - **并发保护**：全局互斥锁，同一时刻只允许一个测速任务
 
+## 界面预览
+
+**Web（亮色）**
+
+![Web 亮色界面](docs/screenshots/web-light.png)
+
+**Web（暗色）**
+
+![Web 暗色界面](docs/screenshots/web-dark.png)
+
+**CLI 交互菜单**
+
+![CLI 交互菜单](docs/screenshots/cli-menu.png)
+
+**CLI 测速结果**
+
+![CLI 测速结果](docs/screenshots/cli-result.png)
+
 ---
 
 ## 使用教程（Docker）

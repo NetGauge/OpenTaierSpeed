@@ -545,6 +545,27 @@ func dequeue(s NodeInfo, uuid string) {
 	_, _ = client.Do(req)
 }
 
+// matchNodeKeyword 按节点名 / 城市+运营商 / 展示名 关键词匹配
+func matchNodeKeyword(nodes []NodeInfo, key string) *NodeInfo {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return nil
+	}
+	for i := range nodes {
+		n := &nodes[i]
+		if n.ID == key || n.Name == key || n.City+n.ISP == key {
+			return n
+		}
+	}
+	for i := range nodes {
+		n := &nodes[i]
+		if strings.Contains(n.Name, key) || strings.Contains(n.City+n.ISP, key) || strings.Contains(n.PName, key) {
+			return n
+		}
+	}
+	return nil
+}
+
 // RunTestSingle 对单个节点执行一轮完整测速（调用方须已持锁）
 func (e *taierEngine) RunTestSingle(ctx context.Context, node *NodeInfo, mode Mode, onProgress func(ProgressEvent)) (*TestResult, error) {
 	if mode == "" {
@@ -737,7 +758,14 @@ func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 
 			}
 			if n, ok := byID[ref]; ok {
 				targets = append(targets, n)
+				continue
 			}
+			// 支持按名称/城市+运营商关键词匹配（CLI --node 上海电信）
+			if n := matchNodeKeyword(nodes, ref); n != nil {
+				targets = append(targets, n)
+				continue
+			}
+			missing = append(missing, NodeInfo{Name: ref})
 		}
 		if len(targets) == 0 && len(missing) == 0 {
 			emit(StageError, 0, 0, 0, 0, "未找到任何指定节点")

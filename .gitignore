@@ -4,4 +4,5 @@
 *.dex
 __pycache__/
 *.png
+!docs/screenshots/*.png
 /dist/
