@@ -432,7 +432,7 @@ func avgTop3(speeds []float64) float64 {
 }
 
 // runPhase 执行一个方向（下载/上传）的速率采样，progress 可选回调
-func runPhase(ctx context.Context, s NodeInfo, down bool, threads, lengthS, intervalMS int, onProgress func(rateMbps float64, pct int)) float64 {
+func runPhase(ctx context.Context, s NodeInfo, uuid string, down bool, threads, lengthS, intervalMS int, onProgress func(rateMbps float64, pct int)) float64 {
 	pctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	addr := hostPort(s.HostIP, s.Port)
@@ -443,9 +443,9 @@ func runPhase(ctx context.Context, s NodeInfo, down bool, threads, lengthS, inte
 		go func() {
 			defer wg.Done()
 			if down {
-				downloadWorker(pctx, addr, "uuid", &counter)
+				downloadWorker(pctx, addr, uuid, &counter)
 			} else {
-				uploadWorker(pctx, addr, "uuid", &counter)
+				uploadWorker(pctx, addr, uuid, &counter)
 			}
 		}()
 		time.Sleep(40 * time.Millisecond)
@@ -571,10 +571,10 @@ func (e *taierEngine) RunTestSingle(ctx context.Context, node *NodeInfo, onProgr
 	}
 	emit(StagePing, 15, 0, lat, jit, "延迟完成")
 
-	down := runPhase(ctx, *node, true, 8, 8, 500, func(rate float64, pct int) {
+	down := runPhase(ctx, *node, uuid, true, 8, 8, 500, func(rate float64, pct int) {
 		emit(StageDownload, 15+pct*40/100, rate, lat, jit, "下载测速中")
 	})
-	up := runPhase(ctx, *node, false, 4, 8, 500, func(rate float64, pct int) {
+	up := runPhase(ctx, *node, uuid, false, 4, 8, 500, func(rate float64, pct int) {
 		emit(StageUpload, 55+pct*40/100, rate, lat, jit, "上传测速中")
 	})
 
