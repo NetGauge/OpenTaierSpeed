@@ -1,8 +1,10 @@
 # ---------- 构建阶段 ----------
-FROM golang:1.23-alpine AS builder
+# Go 1.26（go.mod 要求 >=1.26.0）；GOTOOLCHAIN=auto 允许在缺省时自动取用所需工具链
+FROM golang:1.26-alpine AS builder
 
 WORKDIR /src
 ENV CGO_ENABLED=0 GOOS=linux GOFLAGS=-mod=readonly \
+    GOTOOLCHAIN=auto \
     GOPROXY=https://goproxy.cn,direct
 
 COPY go.mod go.sum ./

@@ -43,6 +43,8 @@
 
 ## 本地编译
 
+需要 Go >= 1.26（`go.mod` 要求）：
+
 ```bash
 go build -o speedtest .
 ```
@@ -115,7 +117,7 @@ CLI 冲突时提示「当前有测速任务正在进行」；Web API 冲突时 S
 docker build -t opentaierspeed:local .
 ```
 
-多阶段构建：`golang:1.23-alpine` 编译（`CGO_ENABLED=0` + `-ldflags="-s -w"`），`alpine` 运行（含 `ca-certificates`、时区 `Asia/Shanghai`）。
+多阶段构建：`golang:1.26-alpine` 编译（`CGO_ENABLED=0` + `-ldflags="-s -w"`），`alpine` 运行（含 `ca-certificates`、时区 `Asia/Shanghai`）。
 
 **Web 模式后台运行：**
 
