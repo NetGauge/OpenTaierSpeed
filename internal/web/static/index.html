@@ -288,6 +288,7 @@ function shortCity(name) {
 }
 
 let NODES = { ipv4: [], ipv6: [] };
+let citySel = new Set();   // 城市选择（省|市），跨运营商/网络切换保留
 let LOADING = false;
 let es = null;
 let results = [];
@@ -403,8 +404,6 @@ function renderRegions() {
   // 运营商筛选先生效：城市只展示当前运营商下存在的节点
   const list = all.filter(n => !isps.length || isps.includes(n.isp));
   const wrap = $('regionGroup');
-  const prevSel = {};
-  $$('.city-check').forEach(cb => prevSel[cb.value] = cb.checked);
   wrap.innerHTML = '';
   if (!list.length) {
     wrap.innerHTML = `<div class="sub small p-2">${fam === '6' ? '暂无 IPv6 节点' : (LOADING ? '加载中…' : '暂无节点')}</div>`;
@@ -463,6 +462,7 @@ function renderRegions() {
       const allOn = boxes.length > 0 && boxes.every(b => b.checked);
       boxes.forEach(b => {
         b.checked = !allOn;
+        if (b.checked) citySel.add(b.dataset.key); else citySel.delete(b.dataset.key);
         b.closest('.chip').classList.toggle('on', b.checked);
       });
       updateCount();
@@ -470,11 +470,11 @@ function renderRegions() {
     for (const e of arr) {
       const key = e.prov + '|' + e.city;
       const label = document.createElement('label');
-      label.className = 'chip' + (prevSel[key] ? ' on' : '') + (cityTier(e.city) <= 2 ? ' tier' : '');
+      label.className = 'chip' + (citySel.has(key) ? ' on' : '') + (cityTier(e.city) <= 2 ? ' tier' : '');
       label.title = `${e.prov} · ${shortCity(e.city)}：${[...e.isps].join('/')} 共 ${e.count} 个节点`;
       const dots = ['电信', '联通', '移动'].map(i =>
         e.isps.has(i) ? `<span class="dot ${i === '电信' ? 't' : i === '联通' ? 'u' : 'm'}"></span>` : '').join('');
-      label.innerHTML = `<input class="opt city-check" type="checkbox" value="${key}" data-key="${key}"${prevSel[key] ? ' checked' : ''}>` +
+      label.innerHTML = `<input class="opt city-check" type="checkbox" value="${key}" data-key="${key}"${citySel.has(key) ? ' checked' : ''}>` +
         `<span class="box"></span>${shortCity(e.city)}<span style="margin-left:3px">${dots}</span>`;
       row.appendChild(label);
     }
@@ -502,6 +502,8 @@ function renderRegions() {
   });
   $$('.city-check').forEach(cb => {
     cb.addEventListener('change', () => {
+      if (cb.checked) citySel.add(cb.dataset.key);
+      else citySel.delete(cb.dataset.key);
       cb.closest('.chip').classList.toggle('on', cb.checked);
       updateCount();
     });
@@ -514,8 +516,15 @@ function cssEsc(s) { return String(s).replace(/["\\]/g, '\\$&'); }
 function selectedISPs() {
   return $$('#ispGroup input:checked').map(i => i.value);
 }
-function selectedCities() {
-  return new Set($$('.city-check:checked').map(cb => cb.dataset.key));
+function selectedCities() { return citySel; }
+
+// 把集合状态同步到当前 DOM（城市列表重建后调用）
+function applyCitySelToDOM() {
+  $$('.city-check').forEach(cb => {
+    const on = citySel.has(cb.dataset.key);
+    cb.checked = on;
+    cb.closest('.chip').classList.toggle('on', on);
+  });
 }
 function resolveSelectedIDs() {
   const fam = currentFamily();
@@ -781,11 +790,13 @@ $('bsgBtn').onclick = () => {
     i.checked = i.value === 'multi';
     i.closest('.chip').classList.toggle('on', i.checked);
   });
+  citySel.clear();
   renderRegions();               // 依据当前网络重建城市列表
   $$('.city-check').forEach(cb => {
     const city = shortCity(cb.value.split('|')[1] || '');
     const on = ['北京', '上海', '广州'].includes(city);
     cb.checked = on;
+    if (on) citySel.add(cb.dataset.key);
     cb.closest('.chip').classList.toggle('on', on);
   });
   updateCount();
@@ -794,6 +805,7 @@ $('bsgBtn').onclick = () => {
 };
 $('clearSelBtn').onclick = (e) => {
   e.preventDefault();
+  citySel.clear();
   $$('.city-check').forEach(cb => {
     cb.checked = false;
     cb.closest('.chip').classList.remove('on');
@@ -804,6 +816,7 @@ $('selAllProv').onclick = (e) => {
   e.preventDefault();
   $$('.city-check').forEach(cb => {
     cb.checked = true;
+    citySel.add(cb.dataset.key);
     cb.closest('.chip').classList.add('on');
   });
   updateCount();
@@ -823,6 +836,9 @@ $('modeGroup').addEventListener('change', () => {
 });
 $('ispGroup').addEventListener('change', () => {
   $$('#ispGroup .chip').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+  // 城市列表的可用运营商/城市数量依赖运营商筛选，必须重建
+  renderRegions();
+  applyCitySelToDOM();
   updateCount();
 });
 $('clearBtn').onclick = async () => {
