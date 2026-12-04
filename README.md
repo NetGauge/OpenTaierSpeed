@@ -77,7 +77,8 @@ PORT=9000 ./speedtest serve    # 环境变量 PORT 也可指定
 
 浏览器打开 `http://<host>:8080`：
 
-- **控制区**：运营商（电信/联通/移动）、网络（IPv4/IPv6）、城市（按地区分组并按知名度排序，支持整组选/取消、地区快速跳转）、刷新节点、开始/停止
+- **控制区**：运营商（电信/联通/移动）、网络（IPv4/IPv6）、**测速模式（单线程 / 多线程 / 对照）**、城市（按地区分组、首都直辖市省会在前、按拼音排序，支持整组选/取消、地区快速跳转）、刷新节点、北上广一键快速开始、开始/停止
+- 结果表按所选模式**动态出列**：单线程模式出「单线程下载/上传」，多线程模式出「多线程下载/上传」，对照模式四列全出
 - **实时状态区**：Bootstrap 进度条 + 延迟 / 下载 / 上传指标卡片
 - **结果表格区**：响应式表格（ICMP / TCPing 双延迟列），支持清空记录、一键复制
 
@@ -89,7 +90,7 @@ PORT=9000 ./speedtest serve    # 环境变量 PORT 也可指定
 | GET | `/static/*` | 内嵌 Bootstrap / 静态资源 |
 | GET | `/api/nodes` | 节点列表（`?refresh=1` 强制刷新） |
 | GET/DELETE | `/api/results` | 结果历史 / 清空 |
-| GET | `/api/speedtest/stream?node_id=` | SSE 实时推送 `progress` 事件；完成时 `done` 事件携带完整结果 |
+| GET | `/api/speedtest/stream?node_keys=省\|市\|运营商&families=4,6&mode=multi` | SSE 实时推送 `progress` 事件；`node_result` 逐节点推送；完成时 `done` 携带完整结果。`mode` 取 `single`/`multi`/`both` |
 
 ### 并发保护
 

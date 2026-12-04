@@ -87,6 +87,14 @@
               <label class="chip"><input class="opt" type="checkbox" value="6" autocomplete="off"><span class="box"></span>IPv6</label>
             </div>
           </div>
+          <div class="mb-3">
+            <div class="form-label small mb-1">测速模式<span class="text-muted2">（必选）</span></div>
+            <div id="modeGroup">
+              <label class="chip"><input class="opt" type="checkbox" value="single" autocomplete="off"><span class="box"></span>单线程</label>
+              <label class="chip on"><input class="opt" type="checkbox" value="multi" checked autocomplete="off"><span class="box"></span>多线程</label>
+              <label class="chip"><input class="opt" type="checkbox" value="both" autocomplete="off"><span class="box"></span>对照</label>
+            </div>
+          </div>
           <div>
             <div class="d-flex justify-content-between align-items-center mb-1">
               <span class="form-label small mb-0">城市（按地区分组，首都/直辖市/省会在前，可多选）</span>
@@ -145,7 +153,7 @@
     <div class="card-body">
       <div class="table-responsive">
         <table class="table table-sm table-striped table-hover align-middle mb-0">
-          <thead><tr>
+          <thead id="resultHead"><tr>
             <th>节点名称</th><th>运营商</th><th>省份</th><th>网络</th>
             <th class="text-end">ICMP(ms)</th><th class="text-end">TCPing(ms)</th><th class="text-end">抖动(ms)</th>
             <th class="text-end">下载(Mbps)</th><th class="text-end">上传(Mbps)</th>
@@ -272,6 +280,11 @@ function showBanner(msg) {
   el.textContent = msg;
   clearTimeout(showBanner._t);
   showBanner._t = setTimeout(() => el.remove(), 12000);
+}
+
+function currentMode() {
+  const on = $$('#modeGroup input:checked').map(i => i.value);
+  return on[0] || '';
 }
 
 function currentFamily() {
@@ -446,6 +459,7 @@ function updateCount() {
   if (isps.length === 0) missing.push('运营商');
   if (famCnt === 0) missing.push('网络');
   if (cities.size === 0) missing.push('城市');
+  if (!currentMode()) missing.push('测速模式');
 
   $('selCount').textContent = ids.length;
   $('startBtn').disabled = missing.length > 0 || ids.length === 0;
@@ -459,6 +473,23 @@ function updateCount() {
 /* ---------- 结果表（开始即生成全部行，数据单元格先占位） ---------- */
 let plan = [];            // 本轮计划测试的节点（按测试顺序）
 let resMap = new Map();   // key -> TestResult
+let runMode = 'multi';    // 本轮测速模式
+
+const BASE_HEAD = ['节点名称', '运营商', '省份', '网络', 'ICMP(ms)', 'TCPing(ms)', '抖动(ms)'];
+const RATE_COLS = {
+  single: [['单线程下载(Mbps)', 'single_down_mbps'], ['单线程上传(Mbps)', 'single_up_mbps']],
+  multi:  [['多线程下载(Mbps)', 'multi_down_mbps'],  ['多线程上传(Mbps)', 'multi_up_mbps']],
+  both:   [['单线程下载(Mbps)', 'single_down_mbps'], ['单线程上传(Mbps)', 'single_up_mbps'],
+           ['多线程下载(Mbps)', 'multi_down_mbps'],  ['多线程上传(Mbps)', 'multi_up_mbps']]
+};
+
+function cols() { return RATE_COLS[runMode] || RATE_COLS.multi; }
+
+function renderHead() {
+  const ths = BASE_HEAD.map((h, i) => `<th${i >= 4 ? ' class="text-end"' : ''}>${h}</th>`).join('') +
+    cols().map(([h]) => `<th class="text-end">${h}</th>`).join('');
+  $('resultHead').innerHTML = `<tr>${ths}</tr>`;
+}
 
 function planKey(prov, city, isp, family) {
   return [prov, city || prov, isp, family].join('|');
@@ -494,8 +525,9 @@ const PH = '<span class="ph"></span>';
 
 function render() {
   const tb = $('resultBody');
+  const headCols = BASE_HEAD.length + cols().length;
   if (!plan.length) {
-    tb.innerHTML = '<tr><td colspan="9" class="text-center text-muted2">暂无测速记录</td></tr>';
+    tb.innerHTML = `<tr><td colspan="${headCols}" class="text-center text-muted2">暂无测速记录</td></tr>`;
     return;
   }
   tb.innerHTML = plan.map(item => {
@@ -503,15 +535,14 @@ function render() {
     const head = `<td>${item.name}${r && r.error ? ` <span title="${r.error}" style="cursor:help">⚠</span>` : ''}</td>
       <td>${ispBadge(item.isp)}</td><td>${item.prov}</td><td>${item.family}</td>`;
     if (!r) {
-      // 测速中：数据单元格显示 loading 占位
-      return `<tr>${head}` + ('<td class="text-end">' + PH + '</td>').repeat(5) + '</tr>';
+      return `<tr>${head}` + ('<td class="text-end">' + PH + '</td>').repeat(3 + cols().length) + '</tr>';
     }
+    const rates = cols().map(([, f]) => `<td class="text-end">${num(r[f], 2)}</td>`).join('');
     return `<tr class="${r.error ? 'text-muted2' : ''}">${head}
       <td class="text-end">${lat(r.icmp ? r.icmp.avg_ms : -1)}</td>
       <td class="text-end">${lat(r.tcp ? r.tcp.avg_ms : -1)}</td>
       <td class="text-end">${num(r.jitter_ms, 1)}</td>
-      <td class="text-end">${num(r.download_mbps, 2)}</td>
-      <td class="text-end">${num(r.upload_mbps, 2)}</td>
+      ${rates}
     </tr>`;
   }).join('');
 }
@@ -539,7 +570,13 @@ function start() {
   const fams = $$('#famGroup input:checked').map(i => i.value);
   if (!fams.length) { showBanner('请至少选择一种网络（IPv4/IPv6）'); return; }
   if (selectedCities().size === 0) { showBanner('请先选择城市（可按地区整组选择，或点“北上广三网”）'); return; }
+  if (!currentMode()) { showBanner('请选择测速模式（单线程/多线程/对照）'); return; }
   if (!ids.length) { showBanner('当前筛选条件下没有节点，请调整运营商/网络/城市'); return; }
+
+  const mode = currentMode();
+  if (!mode) { showBanner('请选择测速模式（单线程/多线程/对照）'); return; }
+  runMode = mode;
+  renderHead();
 
   // 先把本轮所有测试行画出来，数据单元格用 loading 占位
   plan = buildPlan(ids, fams);
@@ -548,7 +585,7 @@ function start() {
   render();
   setRunning(true);
 
-  const url = `/api/speedtest/stream?node_keys=${encodeURIComponent(ids.join(','))}&families=${fams.join(',')}`;
+  const url = `/api/speedtest/stream?node_keys=${encodeURIComponent(ids.join(','))}&families=${fams.join(',')}&mode=${mode}`;
   es = new EventSource(url);
   es.addEventListener('progress', e => {
     const ev = JSON.parse(e.data);
@@ -665,6 +702,21 @@ $('famGroup').addEventListener('change', () => {
   renderRegions();
   updateCount();
 });
+$('modeGroup').addEventListener('change', (e) => {
+  // 单选：选中的模式保留，其他取消
+  const target = e.target;
+  if (target.checked) {
+    $$('#modeGroup input').forEach(i => { if (i !== target) i.checked = false; });
+  } else if (!$$('#modeGroup input:checked').length) {
+    target.checked = true; // 不允许全不选
+  }
+  $$('#modeGroup .chip').forEach(l => {
+    const inp = l.querySelector('input');
+    l.classList.toggle('on', inp.checked);
+  });
+  if (!plan.length) { runMode = currentMode() || 'multi'; renderHead(); render(); }
+  updateCount();
+});
 $('ispGroup').addEventListener('change', () => {
   $$('#ispGroup .chip').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
   updateCount();
@@ -689,12 +741,14 @@ $('copyBtn').onclick = () => {
 function resetSelections() {
   $$('#ispGroup input').forEach(i => { i.checked = false; });
   $$('#famGroup input').forEach(i => { i.checked = i.value === '4' && !i.disabled; });
+  $$('#modeGroup input').forEach(i => { i.checked = i.value === 'multi'; });
   $$('.chip').forEach(chip => {
     const inp = chip.querySelector('input');
     if (inp) chip.classList.toggle('on', inp.checked);
   });
 }
 resetSelections();
+renderHead();
 render();
 checkHealth();
 loadNodes(false);

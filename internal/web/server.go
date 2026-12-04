@@ -170,6 +170,8 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// 网络：families=4 / 6 / 4,6（双栈时按顺序两轮）
+	// 测速模式：single / multi / both（默认多线程）
+	mode := engine.ParseMode(r.URL.Query().Get("mode"))
 	var families []string
 	for _, f := range strings.Split(r.URL.Query().Get("families"), ",") {
 		f = strings.TrimSpace(f)
@@ -218,7 +220,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		var notice string
 		for _, fam := range families {
 			ipv6 := fam == "6"
-			res, err := s.Eng.RunTestFamily(r.Context(), nodeIDs, ipv6,
+			res, err := s.Eng.RunTestFamily(r.Context(), nodeIDs, ipv6, mode,
 				func(ev engine.ProgressEvent) {
 					ev.Family = famFamily(ipv6)
 					send("progress", ev)
@@ -247,6 +249,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			if notice != "" {
 				send("notice", map[string]string{"message": notice})
 			}
+			send("meta", map[string]string{"mode": string(mode)})
 			send("done", map[string]any{"results": all})
 		}
 		close(done)

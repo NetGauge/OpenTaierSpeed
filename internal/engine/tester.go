@@ -546,7 +546,10 @@ func dequeue(s NodeInfo, uuid string) {
 }
 
 // RunTestSingle 对单个节点执行一轮完整测速（调用方须已持锁）
-func (e *taierEngine) RunTestSingle(ctx context.Context, node *NodeInfo, onProgress func(ProgressEvent)) (*TestResult, error) {
+func (e *taierEngine) RunTestSingle(ctx context.Context, node *NodeInfo, mode Mode, onProgress func(ProgressEvent)) (*TestResult, error) {
+	if mode == "" {
+		mode = ModeMulti
+	}
 	start := time.Now()
 	emit := func(stage ProgressStage, pct int, rate, lat, jit float64, msg string) {
 		if onProgress != nil {
@@ -571,12 +574,40 @@ func (e *taierEngine) RunTestSingle(ctx context.Context, node *NodeInfo, onProgr
 	}
 	emit(StagePing, 15, 0, lat, jit, "延迟完成")
 
-	down := runPhase(ctx, *node, uuid, true, 8, 8, 500, func(rate float64, pct int) {
-		emit(StageDownload, 15+pct*40/100, rate, lat, jit, "下载测速中")
-	})
-	up := runPhase(ctx, *node, uuid, false, 4, 8, 500, func(rate float64, pct int) {
-		emit(StageUpload, 55+pct*40/100, rate, lat, jit, "上传测速中")
-	})
+	var singleDown, singleUp, multiDown, multiUp float64
+	switch mode {
+	case ModeSingle:
+		singleDown = runPhase(ctx, *node, uuid, true, 1, 8, 500, func(rate float64, pct int) {
+			emit(StageDownload, 15+pct*40/100, rate, lat, jit, "单线程下载测速中")
+		})
+		singleUp = runPhase(ctx, *node, uuid, false, 1, 8, 500, func(rate float64, pct int) {
+			emit(StageUpload, 55+pct*40/100, rate, lat, jit, "单线程上传测速中")
+		})
+	case ModeAll:
+		singleDown = runPhase(ctx, *node, uuid, true, 1, 8, 500, func(rate float64, pct int) {
+			emit(StageDownload, 10+pct*20/100, rate, lat, jit, "单线程下载测速中")
+		})
+		singleUp = runPhase(ctx, *node, uuid, false, 1, 8, 500, func(rate float64, pct int) {
+			emit(StageUpload, 30+pct*20/100, rate, lat, jit, "单线程上传测速中")
+		})
+		multiDown = runPhase(ctx, *node, uuid, true, 8, 8, 500, func(rate float64, pct int) {
+			emit(StageDownload, 50+pct*25/100, rate, lat, jit, "多线程下载测速中")
+		})
+		multiUp = runPhase(ctx, *node, uuid, false, 4, 8, 500, func(rate float64, pct int) {
+			emit(StageUpload, 75+pct*20/100, rate, lat, jit, "多线程上传测速中")
+		})
+	default: // ModeMulti
+		multiDown = runPhase(ctx, *node, uuid, true, 8, 8, 500, func(rate float64, pct int) {
+			emit(StageDownload, 15+pct*40/100, rate, lat, jit, "多线程下载测速中")
+		})
+		multiUp = runPhase(ctx, *node, uuid, false, 4, 8, 500, func(rate float64, pct int) {
+			emit(StageUpload, 55+pct*40/100, rate, lat, jit, "多线程上传测速中")
+		})
+	}
+	down, up := multiDown, multiUp
+	if mode == ModeSingle {
+		down, up = singleDown, singleUp
+	}
 
 	res := &TestResult{
 		Time:        time.Now().Format("2006-01-02 15:04:05"),
@@ -588,6 +619,10 @@ func (e *taierEngine) RunTestSingle(ctx context.Context, node *NodeInfo, onProgr
 		TCP:         LatencyStat{AvgMS: tcpSt.avgMS, JitterMS: tcpSt.jitterMS, LossPct: tcpSt.lossPct},
 		Download:    down,
 		Upload:      up,
+		SingleDown:  singleDown,
+		SingleUp:    singleUp,
+		MultiDown:   multiDown,
+		MultiUp:     multiUp,
 		Elapsed:     time.Since(start).Seconds(),
 	}
 	emit(StageDone, 100, 0, lat, jit, "测速完成")
@@ -596,12 +631,15 @@ func (e *taierEngine) RunTestSingle(ctx context.Context, node *NodeInfo, onProgr
 
 // RunTest 实现 Engine.RunTest：默认 IPv4
 func (e *taierEngine) RunTest(ctx context.Context, nodeIDs []string, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error) {
-	return e.RunTestFamily(ctx, nodeIDs, false, onProgress, onNodeResult)
+	return e.RunTestFamily(ctx, nodeIDs, false, ModeMulti, onProgress, onNodeResult)
 }
 
 // RunTestFamily 对一个或多个节点**顺序轮流**测速（严格禁止并发），指定 IP 族。
 // nodeIDs 为空时自动选择一个最优节点。
-func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 bool, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error) {
+func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 bool, mode Mode, onProgress func(ProgressEvent), onNodeResult func(TestResult)) ([]TestResult, error) {
+	if mode == "" {
+		mode = ModeMulti
+	}
 	// 非阻塞抢锁：已运行则立即返回 ErrBusy
 	if !e.running.CompareAndSwap(false, true) {
 		return nil, ErrBusy
@@ -734,7 +772,7 @@ func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 
 		base := i * 100 / total
 		emit(StageInit, base, 0, 0, 0, fmt.Sprintf("[%d/%d] %s", i+1, total, node.Name))
 		cur := *node
-		res, err := e.RunTestSingle(ctx, node, func(ev ProgressEvent) {
+		res, err := e.RunTestSingle(ctx, node, mode, func(ev ProgressEvent) {
 			// 单节点内部进度映射到总体进度区间
 			ev.Percent = base + ev.Percent*(100/total)/100
 			ev.Family = family
