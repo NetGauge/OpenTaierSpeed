@@ -399,10 +399,9 @@ function renderRegions() {
     $('cityStat').textContent = '—';
     return;
   }
-  const all = fam === '6' ? NODES.ipv6 : NODES.ipv4;
-  const isps = selectedISPs();
-  // 运营商筛选先生效：城市只展示当前运营商下存在的节点
-  const list = all.filter(n => !isps.length || isps.includes(n.isp));
+  // 城市列表展示全量城市：色点代表该城市自身覆盖的运营商，
+  // 不受“运营商”勾选影响（勾选只决定实际测哪些运营商的节点）
+  const list = fam === '6' ? NODES.ipv6 : NODES.ipv4;
   const wrap = $('regionGroup');
   wrap.innerHTML = '';
   if (!list.length) {
@@ -836,9 +835,6 @@ $('modeGroup').addEventListener('change', () => {
 });
 $('ispGroup').addEventListener('change', () => {
   $$('#ispGroup .chip').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
-  // 城市列表的可用运营商/城市数量依赖运营商筛选，必须重建
-  renderRegions();
-  applyCitySelToDOM();
   updateCount();
 });
 $('clearBtn').onclick = async () => {
