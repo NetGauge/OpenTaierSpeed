@@ -50,6 +50,9 @@ type ProgressEvent struct {
 	Province string `json:"province,omitempty"`
 	City     string `json:"city,omitempty"`
 	ISP      string `json:"isp,omitempty"`
+	// 节点序号与总数（CLI 进度展示用）
+	Index int `json:"index,omitempty"`
+	Total int `json:"total,omitempty"`
 }
 
 // TestResult 单次测速结果

@@ -193,14 +193,24 @@ func nodeIDsFromKey(eng engine.Engine, key string) []string {
 // RunCLIBatch 顺序测速多个节点并输出结果（供 cmd 调用）
 func RunCLIBatchExport(ctx context.Context, eng engine.Engine, nodeIDs []string, jsonOut bool) error {
 	r := NewRenderer()
+	ui := newProgressUI(r.Out, r.IsTTY)
+	defer ui.Finish()
+	done := 0
+	var curIdx, curTotal int
 	results, err := eng.RunTest(ctx, nodeIDs, func(ev engine.ProgressEvent) {
-		if ev.Stage == engine.StageDone || ev.Stage == engine.StageError {
-			r.ProgressDone()
+		if ev.Index > 0 {
+			curIdx, curTotal = ev.Index, ev.Total
 		}
 		if !jsonOut {
-			r.ProgressLine(ev)
+			ui.Event(ev)
 		}
-	}, nil)
+	}, func(nr engine.TestResult) {
+		done++
+		if !jsonOut {
+			ui.NodeDone(nr, curIdx, curTotal)
+		}
+	})
+	ui.Finish()
 	if err != nil {
 		if err == engine.ErrBusy {
 			return fmt.Errorf("当前有测速任务正在进行")

@@ -417,6 +417,16 @@ func doneOrErr(err error) error {
 
 // execute 依次对每个地址族执行测速，最后合并输出表格
 func execute(ctx context.Context, eng engine.Engine, r *Renderer, isps, cityKeys, fams []string, mode engine.Mode) error {
+	// 全局节点总数（IPv4/IPv6 分别计数）
+	perFam := len(cityKeys)
+	if cityKeys == nil {
+		perFam = 1
+	}
+	total := perFam * len(fams)
+	done := 0
+	ui := newProgressUI(r.Out, r.IsTTY)
+	defer ui.Finish()
+
 	var all []engine.TestResult
 	for _, fam := range fams {
 		ipv6 := fam == "6"
@@ -425,11 +435,12 @@ func execute(ctx context.Context, eng engine.Engine, r *Renderer, isps, cityKeys
 			keys = expandKeys(cityKeys, isps)
 		}
 		res, err := eng.RunTestFamily(ctx, keys, ipv6, mode, func(ev engine.ProgressEvent) {
-			if ev.Stage == engine.StageDone || ev.Stage == engine.StageError {
-				r.ProgressDone()
-			}
-			r.ProgressLine(ev)
-		}, nil)
+			ev.Index, ev.Total = done+1, total
+			ui.Event(ev)
+		}, func(nr engine.TestResult) {
+			done++
+			ui.NodeDone(nr, done, total)
+		})
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				fmt.Println("\n  已中断测速")
@@ -450,6 +461,7 @@ func execute(ctx context.Context, eng engine.Engine, r *Renderer, isps, cityKeys
 		}
 		all = append(all, res...)
 	}
+	ui.Finish()
 	if len(all) == 0 {
 		return fmt.Errorf("全部节点测速失败")
 	}

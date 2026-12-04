@@ -777,6 +777,7 @@ func (e *taierEngine) RunTestFamily(ctx context.Context, nodeIDs []string, ipv6 
 			ev.Percent = base + ev.Percent*(100/total)/100
 			ev.Family = family
 			ev.NodeName, ev.Province, ev.City, ev.ISP = cur.Name, cur.Province, cur.City, cur.ISP
+			ev.Index, ev.Total = i+1, total
 			if onProgress != nil {
 				onProgress(ev)
 			}
