@@ -144,7 +144,7 @@
       <div class="row g-3">
         <div class="col-lg-8">
           <div class="mb-3">
-            <div class="form-label small mb-1">运营商<span class="text-muted2">（必选）</span></div>
+            <div class="form-label small mb-1">运营商</div>
             <div id="ispGroup">
               <label class="chip isp-t"><input class="opt" type="checkbox" value="电信" autocomplete="off"><span class="box"></span>电信</label>
               <label class="chip isp-u"><input class="opt" type="checkbox" value="联通" autocomplete="off"><span class="box"></span>联通</label>
@@ -154,16 +154,15 @@
           <div class="mb-3">
             <div class="form-label small mb-1">网络</div>
             <div id="famGroup">
-              <label class="chip on"><input class="opt" type="checkbox" value="4" checked autocomplete="off"><span class="box"></span>IPv4</label>
+              <label class="chip"><input class="opt" type="checkbox" value="4" autocomplete="off"><span class="box"></span>IPv4</label>
               <label class="chip"><input class="opt" type="checkbox" value="6" autocomplete="off"><span class="box"></span>IPv6</label>
             </div>
           </div>
           <div class="mb-3">
-            <div class="form-label small mb-1">测速模式<span class="text-muted2">（必选）</span></div>
+            <div class="form-label small mb-1">测速模式</div>
             <div id="modeGroup">
               <label class="chip"><input class="opt" type="checkbox" value="single" autocomplete="off"><span class="box"></span>单线程</label>
-              <label class="chip on"><input class="opt" type="checkbox" value="multi" checked autocomplete="off"><span class="box"></span>多线程</label>
-              <label class="chip"><input class="opt" type="checkbox" value="both" autocomplete="off"><span class="box"></span>对照</label>
+              <label class="chip"><input class="opt" type="checkbox" value="multi" autocomplete="off"><span class="box"></span>多线程</label>
             </div>
           </div>
           <div>
@@ -364,9 +363,14 @@ function showBanner(msg) {
   showBanner._t = setTimeout(() => el.remove(), 12000);
 }
 
+// 模式多选：单线程 / 多线程 / 两者都选(=对照)
 function currentMode() {
   const on = $$('#modeGroup input:checked').map(i => i.value);
-  return on[0] || '';
+  const hasS = on.includes('single'), hasM = on.includes('multi');
+  if (hasS && hasM) return 'both';
+  if (hasS) return 'single';
+  if (hasM) return 'multi';
+  return '';
 }
 
 function currentFamily() {
@@ -666,7 +670,7 @@ function start() {
   const fams = $$('#famGroup input:checked').map(i => i.value);
   if (!fams.length) { showBanner('请至少选择一种网络（IPv4/IPv6）'); return; }
   if (selectedCities().size === 0) { showBanner('请先选择城市（可按地区整组选择，或点“北上广三网”）'); return; }
-  if (!currentMode()) { showBanner('请选择测速模式（单线程/多线程/对照）'); return; }
+  if (!currentMode()) { showBanner('请至少选择一种测速模式（单线程/多线程）'); return; }
   if (!ids.length) { showBanner('当前筛选条件下没有节点，请调整运营商/网络/城市'); return; }
 
   const mode = currentMode();
@@ -772,6 +776,11 @@ $('bsgBtn').onclick = () => {
     i.checked = true;
     i.closest('.chip').classList.toggle('on', i.checked);
   });
+  // 测速模式：默认选多线程
+  $$('#modeGroup input').forEach(i => {
+    i.checked = i.value === 'multi';
+    i.closest('.chip').classList.toggle('on', i.checked);
+  });
   renderRegions();               // 依据当前网络重建城市列表
   $$('.city-check').forEach(cb => {
     const city = shortCity(cb.value.split('|')[1] || '');
@@ -804,14 +813,7 @@ $('famGroup').addEventListener('change', () => {
   renderRegions();
   updateCount();
 });
-$('modeGroup').addEventListener('change', (e) => {
-  // 单选：选中的模式保留，其他取消
-  const target = e.target;
-  if (target.checked) {
-    $$('#modeGroup input').forEach(i => { if (i !== target) i.checked = false; });
-  } else if (!$$('#modeGroup input:checked').length) {
-    target.checked = true; // 不允许全不选
-  }
+$('modeGroup').addEventListener('change', () => {
   $$('#modeGroup .chip').forEach(l => {
     const inp = l.querySelector('input');
     l.classList.toggle('on', inp.checked);
@@ -843,8 +845,8 @@ $('copyBtn').onclick = () => {
 // 初始化：浏览器可能恢复上次的表单勾选状态，这里强制复位并与 chip 样式同步
 function resetSelections() {
   $$('#ispGroup input').forEach(i => { i.checked = false; });
-  $$('#famGroup input').forEach(i => { i.checked = i.value === '4' && !i.disabled; });
-  $$('#modeGroup input').forEach(i => { i.checked = i.value === 'multi'; });
+  $$('#famGroup input').forEach(i => { i.checked = false; });
+  $$('#modeGroup input').forEach(i => { i.checked = false; });
   $$('.chip').forEach(chip => {
     const inp = chip.querySelector('input');
     if (inp) chip.classList.toggle('on', inp.checked);
