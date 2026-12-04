@@ -180,7 +180,7 @@ docker build -t opentaierspeed:local .
 docker run -d --name speedtest --network host -e PORT=8080 opentaierspeed:local
 ```
 
-镜像由 GitHub Actions 自动发布：推送到 `main` → `ghcr.io/netgauge/opentaierspeed:latest`；推送 `v*` 标签 → 额外生成版本标签。
+镜像由 GitHub Actions 自动发布：推送到 `main` → `ghcr.io/netgauge/opentaierspeed:latest`；推送版本标签（形如 `1.0.0`，**不带 v 前缀**）→ 额外生成镜像标签 `ghcr.io/netgauge/opentaierspeed:1.0.0`，同时创建 GitHub Release 并附 Linux amd64/arm64 二进制。
 
 ---
 
